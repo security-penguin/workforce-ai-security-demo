@@ -1,0 +1,2 @@
+Build output dir - the payload ISO is written here by scripts/build-payload-iso.sh on every apply.
+Contents are gitignored; this placeholder just keeps the directory in the repo.

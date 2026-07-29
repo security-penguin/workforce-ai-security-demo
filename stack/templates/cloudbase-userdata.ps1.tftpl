@@ -1,0 +1,102 @@
+#ps1_sysnative
+# Cloudbase-Init user-data for the Workforce-AI-Security demo VM (ADR-I023).
+#
+# Cloudbase-Init's UserDataPlugin runs this PowerShell on the clone's FIRST boot (the `#ps1_sysnative`
+# header tells it to execute the body directly - no cloud-config YAML). This is the SECRET-BEARING
+# half of first-boot config, rendered by tofu's templatefile() from sensitive TF_VARs; it deliberately
+# does only the things that need a secret, then hands off to the committed, non-secret Setup.ps1 on the
+# payload CD for the app bootstrap (CP agent, Python/Playwright, demo payload). See the stack README
+# for the split rationale.
+#
+# Templated (interpolated by templatefile() in main.tf):
+#   admin_username  - local admin to (re)set the password on
+#   admin_password  - per-POV RDP password (SENSITIVE) - replaces the template's build-time password
+#   ts_authkey      - Tailscale tag:demo auth key (SENSITIVE, single-use)
+#   ts_hostname     - Tailscale/MagicDNS hostname
+$ErrorActionPreference = "Continue"
+$log = "C:\Windows\Temp\crux-userdata.log"
+function Log($m) { "$([DateTime]::UtcNow.ToString('o')) $m" | Tee-Object -FilePath $log -Append }
+
+Log "=== crux userdata bootstrap start ==="
+
+# 0. Fix the system clock BEFORE anything TLS. Two problems compound: (a) the Proxmox host keeps
+# the VM's hardware clock in UTC, but Windows reads the RTC as LOCAL time by default, so the clock
+# lands hours off and the DATE can show a day behind; (b) w32time on a non-domain VM ships "Manual"
+# and never syncs. A wrong clock fails every TLS handshake (browser ERR_CERT_DATE_INVALID, and the
+# Tailscale join to login.tailscale.com fails silently). Fix: tell Windows the RTC is UTC
+# (RealTimeIsUniversal) so it survives reboots, then force w32time running + an NTP resync.
+try {
+    New-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\TimeZoneInformation' -Name RealTimeIsUniversal -Value 1 -PropertyType DWord -Force | Out-Null
+    # Pin the display timezone. Windows' "set timezone automatically" (tzautoupdate) has no location
+    # service here and silently flips the zone to UTC after first boot, so the taskbar clock reads
+    # hours off (UTC time itself stays correct - this only affects the displayed local time). Set AEST
+    # and disable the auto-updater so it stays put.
+    & tzutil /s "AUS Eastern Standard Time" | Out-Null
+    Set-Service tzautoupdate -StartupType Disabled -ErrorAction SilentlyContinue
+    Set-Service w32time -StartupType Automatic
+    Start-Service w32time -ErrorAction SilentlyContinue
+    & w32tm /config /manualpeerlist:"time.cloudflare.com,0x9 time.windows.com,0x9" /syncfromflags:manual /update | Out-Null
+    Restart-Service w32time -ErrorAction SilentlyContinue
+    Start-Sleep -Seconds 3
+    & w32tm /resync /force | Out-Null
+    Log "time synced: $(Get-Date -Format o)"
+} catch { Log "WARN time sync: $_" }
+
+# 1. Per-POV local admin password (overwrites the template's throwaway build-time password).
+try {
+    $sec = ConvertTo-SecureString '${admin_password}' -AsPlainText -Force
+    Set-LocalUser -Name '${admin_username}' -Password $sec
+    Enable-LocalUser -Name '${admin_username}'
+    Log "admin password set for ${admin_username}"
+} catch { Log "WARN set admin password: $_" }
+
+# 2. Enable RDP (operators reach the VM over the tailnet via RDP - ADR-I002, no public inbound).
+try {
+    Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name fDenyTSConnections -Value 0
+    Enable-NetFirewallRule -DisplayGroup "Remote Desktop"
+    Log "RDP enabled"
+} catch { Log "WARN enable RDP: $_" }
+
+# 3. Install Tailscale + join as tag:demo (single-use authkey). Same tag/pattern as 43-lakera.
+try {
+    $tsUrl = "https://pkgs.tailscale.com/stable/tailscale-setup-latest.exe"
+    $tsExe = "C:\Windows\Temp\tailscale-setup.exe"
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    Invoke-WebRequest -Uri $tsUrl -OutFile $tsExe -UseBasicParsing
+    Start-Process -FilePath $tsExe -ArgumentList "/quiet" -Wait
+    $ts = "C:\Program Files\Tailscale\tailscale.exe"
+    # Wait for the tailscaled service before `up` - if the backend isn't ready yet, `up` fails
+    # WITHOUT throwing, so an unattended first-boot join silently lands unauthenticated (this is why
+    # it had to be signed in by hand). Poll up to ~120s.
+    for ($i = 0; $i -lt 24; $i++) {
+        $svc = Get-Service Tailscale -ErrorAction SilentlyContinue
+        if ($svc -and $svc.Status -eq 'Running') { break }
+        Start-Sleep -Seconds 5
+    }
+    # Retry the join, capturing + logging the CLI output (so any failure is diagnosable in
+    # crux-userdata.log) and confirming the backend actually reached Running.
+    $joined = $false
+    for ($attempt = 1; $attempt -le 6; $attempt++) {
+        $out = & $ts up --authkey="${ts_authkey}" --hostname="${ts_hostname}" --advertise-tags=tag:demo --accept-dns=true --unattended 2>&1 | Out-String
+        Log "tailscale up (attempt $attempt) $($out.Trim())"
+        Start-Sleep -Seconds 4
+        $state = & $ts status --json 2>$null | ConvertFrom-Json
+        if ($state -and $state.BackendState -eq 'Running') { $joined = $true; Log "tailscale joined as ${ts_hostname} (tag:demo)"; break }
+        Start-Sleep -Seconds 6
+    }
+    if (-not $joined) { Log "WARN tailscale did NOT reach Running after retries" }
+} catch { Log "WARN tailscale exception: $_" }
+
+# 4. Hand off to the committed, non-secret app bootstrap on the payload CD (volume label CPDEMO).
+try {
+    $cd = Get-Volume | Where-Object { $_.FileSystemLabel -eq 'CPDEMO' } | Select-Object -First 1
+    if ($cd) {
+        $setup = "$($cd.DriveLetter):\Setup.ps1"
+        Log "running $setup"
+        & powershell.exe -ExecutionPolicy Bypass -NoProfile -File $setup *>> $log
+    } else {
+        Log "ERROR: CPDEMO payload CD not found - cannot run Setup.ps1"
+    }
+} catch { Log "ERROR Setup.ps1: $_" }
+
+Log "=== crux userdata bootstrap end ==="

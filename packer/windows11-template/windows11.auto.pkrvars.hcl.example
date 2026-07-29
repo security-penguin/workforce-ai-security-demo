@@ -1,0 +1,53 @@
+# Example non-secret Packer vars for the Windows 11 golden template (ADR-I023).
+#
+# COPY to `windows11.auto.pkrvars.hcl` (gitignored) and fill the two ISO checksums + the
+# Cloudbase-Init hash. Packer auto-loads *.auto.pkrvars.hcl. Secrets are NOT here — the Proxmox
+# token secret and the build admin password are PKR_VAR_* env vars (see README).
+#
+#   PKR_VAR_proxmox_token_secret  — from 1Password (crux-proxmox-tofu-token)
+#   PKR_VAR_admin_password        — a throwaway build-only password (invalidated by sysprep)
+
+# ── Proxmox (pve3 = YOUR-NODE, the Win11-capable node — see ADR-I023) ─────
+proxmox_url = "https://YOUR-NODE.YOUR-TAILNET.ts.net:8006/api2/json"
+# The token ID + secret are DERIVED by `make op-win-template-build` from PROXMOX_VE_API_TOKEN
+# (id = the part before '=', secret = the part after). Do NOT set proxmox_token_id here — an
+# auto.pkrvars value OVERRIDES the derived one, and a wrong id (e.g. the old placeholder
+# "root@pam!tofu" vs the real "tofu@pve!crux-infra") is a 401 "Authentication failed". Only set
+# it — to your EXACT token id — if you run packer BY HAND without the make target:
+#   proxmox_token_id = "tofu@pve!crux-infra"
+proxmox_node = "pve3"
+
+# ── Template identity ─────────────────────────────────────────────────────────
+template_vm_id = 9100
+template_name  = "windows11-pro-template"
+
+# ── ISOs — upload both to the node's `local` datastore first (README §ISOs) ───
+# Windows 11 ISO: the STANDARD free multi-edition ISO from Microsoft (no volume/Enterprise media
+# needed; activation deferred, no product key required). Operator-downloaded; never committed.
+windows_iso_file     = "local:iso/Win11_24H2_English_x64.iso"
+windows_iso_checksum = "sha256:REPLACE_WITH_SHA256_OF_YOUR_WINDOWS_ISO"
+
+# virtio-win: Fedora project, freely downloadable. Pinned stable release; verify the sha256 against
+# the project's published CHECKSUM after download (README §ISOs).
+virtio_iso_file     = "local:iso/virtio-win-0.1.271.iso"
+virtio_iso_checksum = "sha256:REPLACE_WITH_SHA256_FROM_FEDORA_CHECKSUM"
+
+# ── Cloudbase-Init MSI (pinned; install script verifies this hash) ────────────
+cloudbase_init_msi_url    = "https://www.cloudbase.it/downloads/CloudbaseInitSetup_1_1_4_x64.msi"
+cloudbase_init_msi_sha256 = "REPLACE_WITH_SHA256_OF_CLOUDBASE_INIT_MSI"
+
+# ── VM shape (Windows 11 requirements) ────────────────────────────────────────
+cpu_type = "host"
+machine  = "q35"
+cores    = 4
+sockets  = 1
+memory   = 8192
+disk_size = "64G"
+
+os_storage_pool  = "local-ssd"
+efi_storage_pool = "local-ssd"
+tpm_storage_pool = "local-ssd"
+iso_storage_pool = "local"
+bridge           = "vmbr0"
+
+admin_username = "Administrator"

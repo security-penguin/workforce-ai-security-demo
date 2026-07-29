@@ -1,0 +1,8 @@
+secrets.op.env
+*.tfstate
+*.tfstate.*
+.terraform/
+stack/shared.auto.tfvars
+__pycache__/
+*.pyc
+.DS_Store

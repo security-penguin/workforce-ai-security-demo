@@ -1,0 +1,45 @@
+# Shared, NON-SECRET answers for the Workforce-AI-Security demo stack.
+#
+# Copy to `shared.auto.tfvars` (auto-loaded) and fill in for YOUR environment. Nothing here is a
+# secret - credentials come from the environment (see secrets.op.env.example): TF_VAR_state_passphrase,
+# PROXMOX_VE_API_TOKEN, TF_VAR_tailscale_oauth_client_id/_secret, TF_VAR_windows_admin_password,
+# TF_VAR_cloudflare_api_token.
+
+# ── Proxmox ───────────────────────────────────────────────────────────────────
+# API endpoint of the node hosting the VM. If you reach Proxmox over Tailscale, use the node's
+# MagicDNS FQDN (it is the API cert's only SAN).
+proxmox_endpoint = "https://YOUR-NODE.YOUR-TAILNET.ts.net:8006"
+
+# SSH address per Proxmox node, keyed by CLUSTER NODE NAME (`pvecm nodes`). Used for file uploads.
+proxmox_node_addresses = {
+  "YOUR-NODE" = "10.0.0.10"
+}
+
+# Node that hosts the VM, the golden template's VM ID, and this VM's (cluster-unique) ID.
+# NOTE: the template must exist ON proxmox_node - build it first (see packer/windows11-template).
+proxmox_node   = "YOUR-NODE"
+template_vm_id = 9100
+vm_id          = 153
+
+root_datastore_id     = "local-lvm" # must accept VM images
+iso_datastore_id      = "local"     # must accept content type 'iso'
+snippets_datastore_id = "local"     # must have the Snippets content type enabled
+
+environment = "dev"
+
+# ── Check Point agent installer (drop yours into files/, which is gitignored) ──
+cp_installer_filename   = "CheckPoint_Installer.exe"
+cp_installer_create_msi = true # the Workforce-AI-Security installer needs `<exe> /CreateMsi` first
+
+# ── Cloudflare Access / browser-RDP (ADR-I024) ────────────────────────────────
+# Optional but recommended: gives team members browser-rendered RDP with no tailnet/client.
+# Requires an active Cloudflare zone + Zero Trust with at least one IdP configured.
+cloudflare_account_id = "YOUR_CLOUDFLARE_ACCOUNT_ID"
+cloudflare_zone_id    = "YOUR_ZONE_ID"
+cloudflare_zone       = "example.com"
+rdp_web_hostname      = "workforce-ai-security-demo.example.com"
+
+# Least-privilege Access policy - at least one entry is REQUIRED (enforced at plan time).
+access_allowed_emails  = ["you@example.com"]
+access_allowed_domains = []
+access_allowed_idps    = [] # empty = offer all configured IdPs; exactly one = auto-redirect

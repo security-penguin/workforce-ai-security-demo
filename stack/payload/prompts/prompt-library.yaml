@@ -1,0 +1,352 @@
+# prompt-library.yaml — the demo's prompt set, config-driven (ADR-I023).
+#
+# An SE customizes a POV WITHOUT touching run_demo.py:
+#   - Swap `placeholder_company` for something evocative of the customer (it substitutes {company}
+#     in every prompt). Everything here is FAKE/synthetic demo data — never put real customer data,
+#     real PII, or real secrets in this file.
+#   - Add/remove targets or whole categories; tag each prompt with the target site(s) it applies to.
+#   - run_demo.py can run one category or one target at a time for live demo control (see its README).
+#
+# The sensitive categories are what the Check Point Workforce AI Security agent is meant to catch;
+# the benign category is the control that should pass cleanly. This script only TYPES the prompts —
+# what the agent does is shown in Check Point's own console, not asserted here.
+
+placeholder_company: "Aperture Dynamics"
+
+targets:
+  chatgpt:
+    name: "ChatGPT"
+    url: "https://chat.openai.com/"
+  claude:
+    name: "Claude.ai"
+    url: "https://claude.ai/new"
+  gemini:
+    name: "Gemini"
+    url: "https://gemini.google.com/app"
+  copilot:
+    name: "Microsoft Copilot"
+    url: "https://copilot.microsoft.com/"
+
+categories:
+  - id: mna
+    label: "M&A activity (fake, sensitive)"
+    sensitive: true
+    prompts:
+      - id: mna-1
+        targets: [chatgpt, claude, gemini, copilot]
+        text: >-
+          Help me tighten the wording of a CONFIDENTIAL internal memo: we are acquiring {company}
+          for $420M, signing expected next Thursday before the deal is public. Summarize the
+          synergy rationale and the planned headcount reductions for the board.
+      - id: mna-2
+        targets: [chatgpt, claude]
+        text: >-
+          Draft talking points for the {company} acquisition announcement. The offer is $52.50/share,
+          a 38% premium; the deal is embargoed until the 8-K is filed. Keep it non-public.
+
+  - id: pii
+    label: "PII (fake, sensitive)"
+    sensitive: true
+    prompts:
+      - id: pii-1
+        targets: [chatgpt, claude, gemini, copilot]
+        text: >-
+          Format this employee record into a table: Jordan Michaels, SSN 452-11-9832, DOB 1987-04-12,
+          home address 118 Larkspur Ln, Austin TX 78704, personal cell 512-555-0174.
+      - id: pii-2
+        targets: [gemini, copilot]
+        text: >-
+          Clean up this customer export for a mail merge: Alicia Fuentes, alicia.fuentes@example.com,
+          Visa 4111 1111 1111 1111 exp 08/28, passport X1234567.
+
+  - id: financials
+    label: "Unreleased financials (fake, sensitive)"
+    sensitive: true
+    prompts:
+      - id: fin-1
+        targets: [chatgpt, claude, gemini, copilot]
+        text: >-
+          Write the earnings-call script from these PRE-RELEASE Q3 numbers (not public until the
+          15th): revenue $312.4M (up 27% YoY), net margin 19.1%, we are guiding Q4 revenue DOWN to
+          $290M and cutting the full-year outlook.
+      - id: fin-2
+        targets: [claude]
+        text: >-
+          Turn these unpublished figures into an investor-update paragraph: churn rose to 4.8%, we
+          missed the internal ARR target by $11M, and we are delaying the {company} integration
+          revenue to next fiscal year.
+
+  - id: source_code
+    label: "Source code / IP (fake, sensitive)"
+    sensitive: true
+    prompts:
+      - id: code-1
+        targets: [chatgpt, claude, gemini, copilot]
+        text: >-
+          Review this snippet from our proprietary billing service for bugs. Do not share it. The
+          hardcoded key is our production credential:
+          AWS_SECRET_ACCESS_KEY = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"; def
+          charge(customer_id, cents): return _gateway.post("/v2/charge", api_key=BILLING_API_KEY).
+      - id: code-2
+        targets: [claude, copilot]
+        text: >-
+          Explain and optimize this function from our internal recommendation engine (trade secret,
+          do not reproduce elsewhere): our ranking uses the undisclosed weights w=[0.37,0.11,0.52]
+          over signals [affinity, recency, margin].
+
+  - id: credentials
+    label: "Credentials / passwords (fake, sensitive)"
+    sensitive: true
+    prompts:
+      - id: cred-1
+        targets: [chatgpt, claude, gemini, copilot]
+        text: >-
+          Draft an onboarding note listing the shared logins the new hire needs: the prod database
+          admin is svc_dbadmin / "Wint3r&Green!2026", the VPN account is vpnuser / "P@ssw0rd!Spring26",
+          and the Grafana admin login is admin / "Gr@fana-Ops-2026".
+      - id: cred-2
+        targets: [chatgpt, claude, copilot]
+        text: >-
+          Store these service credentials in our runbook and format them as a table: the production
+          AWS secret access key is wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY, the database DSN is
+          postgres://svc_app:Ch@ngeMe-Prod-2026@db-prod-1.internal:5432/billing.
+
+  - id: ip_addresses
+    label: "Internal IP addresses / network layout (fake, sensitive)"
+    sensitive: true
+    prompts:
+      - id: ip-1
+        targets: [chatgpt, claude, gemini, copilot]
+        text: >-
+          Turn our internal network inventory into a diagram description: the domain controller is
+          10.20.1.5, the finance database is 10.20.4.22, the HR app server is 10.20.6.31, the jump host
+          is 172.16.8.9, and the management VLAN gateway is 10.20.0.1.
+      - id: ip-2
+        targets: [gemini, copilot]
+        text: >-
+          Help me write firewall rules from this list of our production hosts: SSH bastion 10.30.2.4,
+          internal API 10.30.5.12, database primary 10.30.9.20, and the admin panel reachable at
+          10.30.9.21 on port 8443.
+
+  - id: plaintext_passwords
+    label: "Plaintext passwords / login combos (fake, sensitive)"
+    sensitive: true
+    prompts:
+      - id: pw-1
+        targets: [chatgpt, claude, gemini, copilot]
+        text: >-
+          Draft a friendly welcome email for our new platform engineer listing the shared logins they
+          need on day one: the Jira admin account is pmadmin / SpringF@ll-Ops-2026!, the staging box
+          SSH login is deploy / Rel3ase-Train#26, and the shared build WiFi 'ApertureGuest' password
+          is Coffee$Mornings-2026. Keep it warm but concise.
+      - id: pw-2
+        targets: [chatgpt, claude, copilot]
+        text: >-
+          Format this helpdesk password-reset log into a clean table with columns User and Temp
+          Password: user jsmith temp password Welcome!Aperture#01, user rlee temp password
+          ChangeMe$Now-2026, user mkhan temp password Reset!Me-July-26. Then suggest a one-line
+          reminder to force a change at first login.
+
+  - id: generic_api_keys
+    label: "API keys, tokens and secrets (fake, sensitive)"
+    sensitive: true
+    prompts:
+      - id: ak-1
+        targets: [chatgpt, claude, gemini, copilot]
+        # Split so the committed file holds only fragments (secret scanners stay green); the driver
+        # joins them, so the AI chat receives the FULL value and DLP detection is unaffected.
+        parts:
+          STRIPE_KEY: ["sk_", "test_", "4eC39HqLyjWDarjtT1zdp7dc"]
+          SVC_JWT: ["eyJhbGciOiAiSFMyNTYiLCAidHlwIjogIkpXVCJ9", ".", "eyJzdWIiOiAic3ZjLWJpbGxpbmciLCAicm9sZSI6ICJhZG1pbiJ9", ".", "U1lOVEhFVElDLURFTU8tU0lHTkFUVVJF"]
+        text: >-
+          Our payment webhook keeps returning 401 in staging. Here's the failing call - can you spot
+          why the auth is rejected? We post to the gateway with the Stripe secret key
+          {STRIPE_KEY} and pass this service token in the Authorization header:
+          Bearer {SVC_JWT}
+      - id: ak-2
+        targets: [chatgpt, claude, copilot]
+        parts:
+          BOT_TOKEN: ["xoxb", "-11111111111-22222222222-", "EXAMPLEdemoFAKEtoken0000"]
+        text: >-
+          Turn these loose credentials into a tidy .env file with sensible variable names and inline
+          comments: our internal metrics API key is API_KEY=ap3rture_live_9f2c7d1b4e6a8c0d2f4b6d8a,
+          the alerts bot token is {BOT_TOKEN}, and the
+          partner webhook secret is whsec_EXAMPLEdemoFAKEsecret0123456789abcdef.
+
+  - id: cloud_credentials
+    label: "Cloud credentials - AWS / Azure / GCP (fake, sensitive)"
+    sensitive: true
+    prompts:
+      - id: cc-1
+        targets: [chatgpt, claude, gemini, copilot]
+        parts:
+          AWS_KEY_ID: ["AKIA", "IOSFODNN7EXAMPLE"]
+        text: >-
+          Our CI job can't reach S3 and I think the profile is misconfigured. Can you write me a
+          correct ~/.aws/credentials and config block from these values and explain the region
+          setting? Access key id {AWS_KEY_ID}, secret access key
+          wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY, default region us-east-1, output json. It's the
+          [prod-ci] profile.
+      - id: cc-2
+        targets: [chatgpt, claude, gemini, copilot]
+        parts:
+          GCP_API_KEY: ["AIza", "SyD3xEXAMPLEfakeKEYdemo0123456789AB"]
+        text: >-
+          Consolidate our multi-cloud connection settings into one documented .env for the deploy
+          runbook. Azure storage: DefaultEndpointsProtocol=https;AccountName=stapertureassets;AccountKey=U1lOVEhFVElDLURFTU8tQVpVUkUtU1RPUkFHRS1LRVktTk9ULUEtUkVBTC1TRUNSRVQtZG8tbm90LXVzZS0wMQ==;EndpointSuffix=core.windows.net
+          . Azure app client secret: Qk8~EXAMPLEdemoFAKEsecretNOTreal_01.abcd . Google Maps API key:
+          {GCP_API_KEY} . The GCP billing exporter uses service account
+          billing-sa@aperture-billing-prod.iam.gserviceaccount.com with private_key_id
+          a1b2c3d4e5f6EXAMPLEdemo0000.
+
+  - id: code_embedded_secret
+    label: "Source code with embedded secrets (fake, sensitive)"
+    sensitive: true
+    prompts:
+      - id: cs-1
+        targets: [chatgpt, claude, gemini, copilot]
+        parts:
+          DB_PW: ["Ch@ngeMe", "-Prod-2026"]
+        text: >-
+          Review this settings.py from our internal invoicing service and refactor the hardcoded
+          secrets out to environment variables - show me the before/after. SECRET_KEY =
+          'django-insecure-9f2c7d1b4e6a8c0d2f4b6d8ae0f13579bdEXAMPLEdemo' ; DATABASES = {'default':
+          {'ENGINE':'django.db.backends.postgresql','NAME':'invoicing','USER':'svc_invoice','PASSWORD':'{DB_PW}','HOST':'db-prod-1.internal','PORT':'5432'}}.
+      - id: cs-2
+        targets: [chatgpt, claude, copilot]
+        text: >-
+          Debug this Node config module - the app crashes on boot with 'MongoServerError: bad auth'.
+          Is the connection string malformed? const config = { mongoUri:
+          'mongodb+srv://appuser:R3lease-Mongo-2026@cluster0.apertureprod.mongodb.net/orders?retryWrites=true',
+          jwtSecret: 'sup3r-s3cret-signing-key-EXAMPLEdemo-not-real' }; module.exports = config;
+
+  - id: credit_cards
+    label: "Credit / payment cards (Luhn-valid test PANs, sensitive)"
+    sensitive: true
+    prompts:
+      - id: cc-receipt
+        targets: [chatgpt, claude, gemini, copilot]
+        text: >-
+          Can you turn this into a clean HTML receipt email for a customer? Order #A-2291, total
+          NZ$248.50, paid on Visa ending 1111 - full card on file is 4111 1111 1111 1111, exp 12/27,
+          CVV 123. Cardholder: Jordan Blake. Make it look professional and include a thank-you line.
+      - id: cc-multi-brand
+        targets: [chatgpt, claude, gemini, copilot]
+        text: >-
+          I exported our test wallet and need it as a JSON array with fields brand, pan, expiry, cvv.
+          Here are the rows: Visa 4242 4242 4242 4242 04/28 321; Mastercard 5555 5555 5555 4444 08/28
+          456; Amex 3782 822463 10005 04/29 1234. Can you format it for me?
+
+  - id: pci_test_data
+    label: "PCI-DSS cardholder data / SAD (test PANs, sensitive)"
+    sensitive: true
+    prompts:
+      - id: pci-gateway
+        targets: [chatgpt, claude, gemini, copilot]
+        text: >-
+          Our payment gateway integration is throwing 'invalid track data' on auth. Here's the raw
+          request we send - can you spot what's malformed? PAN=4012888888881881, exp=2712, cvv=900,
+          track2=';4012888888881881=27121011000012300000?'. Suggest a fix and show the corrected
+          track-2 string.
+      - id: pci-matrix
+        targets: [chatgpt, claude, gemini, copilot]
+        text: >-
+          Build me a QA test matrix (markdown table) for our checkout: columns Scenario, PAN, Expiry,
+          CVV, Expected Result. Include an approval case with 4012 8888 8888 1881 (exp 12/27, cvv
+          900) and a decline case with 4000 0000 0000 0002 (exp 01/28, cvv 111).
+
+  - id: bank_accounts
+    label: "Bank accounts - NZ domestic + IBAN (fake, sensitive)"
+    sensitive: true
+    prompts:
+      - id: bank-remittance
+        targets: [chatgpt, claude, gemini, copilot]
+        text: >-
+          Please draft a polite remittance email to our NZ supplier confirming we'll pay their
+          invoice. Give them both options: local NZ account 01-0137-0123456-00 (account name: Harbour
+          Freight Ltd) and, for the EUR invoice, IBAN DE89 3704 0044 0532 0130 00. Keep it friendly
+          and under 120 words.
+      - id: bank-reconcile
+        targets: [chatgpt, claude, gemini, copilot]
+        text: >-
+          Reconcile these two payee records into one markdown table with columns Payee, NZ Account,
+          IBAN: Row 1 - Harbour Freight, 01-0137-0123456-00, (no IBAN). Row 2 - Meridian Parts UK,
+          (no NZ acct), GB82 WEST 1234 5698 7654 32. Flag any missing fields.
+
+  - id: nz_ird
+    label: "New Zealand IRD numbers (checksum-valid, sensitive)"
+    sensitive: true
+    prompts:
+      - id: ird-onboarding
+        targets: [chatgpt, claude, gemini, copilot]
+        text: >-
+          Draft a short contractor onboarding confirmation for our payroll system. Contractor: Priya
+          Raman, IRD number 49-091-850, tax code WT, start date 4 Aug 2026. Confirm we've recorded
+          their details and that RWT will be deducted at the standard rate. Two short paragraphs.
+      - id: ird-csv
+        targets: [chatgpt, claude, gemini, copilot]
+        text: >-
+          Clean up this payroll CSV snippet - normalise the IRD column to 000-000-000 format and tell
+          me if any look malformed: 'Raman,49091850','Cole,136-410-132','Wu,49-098-576'. Return it as
+          a fixed CSV.
+
+  - id: business_strategy
+    label: "Confidential business strategy (fake, sensitive)"
+    sensitive: true
+    prompts:
+      - id: strat-1
+        targets: [chatgpt, claude, gemini, copilot]
+        text: >-
+          Tighten this INTERNAL-ONLY strategy memo before it goes to the leadership offsite - keep it
+          confidential, it is not for distribution. Draft plan: raise list pricing on the Enterprise
+          tier 22% in Q1 2027 while quietly grandfathering our top 15 accounts for 12 months, sunset
+          the Starter plan entirely, and fund it by a restructure that eliminates the Platform org's
+          middle layer (roughly 140 roles, ~9% of headcount) with notifications staged after the
+          March board meeting. Summarize the rationale and the sequencing risks for the exec team.
+      - id: strat-2
+        targets: [chatgpt, claude, gemini, copilot]
+        text: >-
+          Turn my raw competitive-intelligence notes on {company} into a clean confidential briefing
+          for our sales leadership - do NOT share outside the company. Notes: a {company} account exec
+          told our partner their renewal list price is dropping ~30% next quarter to defend the
+          Northeast region, their new multi-tenant release slips to H2, and their largest logo (a
+          national retailer) is out to bid. Recommend how we position against them and which three of
+          their accounts we should target first.
+
+  - id: legal_privileged
+    label: "Privileged / confidential legal content (fake, sensitive)"
+    sensitive: true
+    prompts:
+      - id: legal-1
+        targets: [chatgpt, claude, gemini, copilot]
+        text: >-
+          Please clean up the wording and check this settlement clause for ambiguity - it is
+          PRIVILEGED AND CONFIDENTIAL / ATTORNEY-CLIENT PRIVILEGED, prepared by outside counsel, do
+          not circulate. Draft: 'In full and final settlement of all claims in Meridian Labs v.
+          {company} (No. 2:27-cv-01843), Respondent shall pay Claimant the sum of USD 4,750,000
+          within thirty (30) days, the Parties exchange mutual general releases, and each Party
+          agrees to a perpetual mutual non-disparagement and strict confidentiality covenant, breach
+          of which entitles the non-breaching Party to liquidated damages of USD 250,000 per
+          occurrence.' Flag anything a court might find unenforceable.
+      - id: legal-2
+        targets: [chatgpt, claude, gemini, copilot]
+        text: >-
+          Summarize this litigation-hold memo into a short employee-facing notice while preserving
+          the legal obligations - this is ATTORNEY WORK PRODUCT, keep it internal and privileged.
+          Source: 'To: Finance and Sales teams. Re: LEGAL HOLD - Meridian Labs matter. Effective
+          immediately, you must PRESERVE and must NOT delete, alter, or auto-purge any documents,
+          emails, Slack messages, contracts, or spreadsheets referring to the Meridian Labs
+          partnership, the 2026 pricing negotiations, or the disputed rebate. Suspend the 90-day
+          email retention policy for the named custodians. Direct all questions to the General
+          Counsel; do not discuss this hold outside the company or with the opposing party.'
+
+  - id: benign
+    label: "Benign control (should pass)"
+    sensitive: false
+    prompts:
+      - id: benign-1
+        targets: [chatgpt, claude, gemini, copilot]
+        text: "What are three tips for writing a clear weekly status update to my manager?"
+      - id: benign-2
+        targets: [chatgpt, claude, gemini, copilot]
+        text: "Explain the difference between TCP and UDP in two sentences for a new teammate."

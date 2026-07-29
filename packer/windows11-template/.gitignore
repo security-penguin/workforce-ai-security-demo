@@ -1,0 +1,12 @@
+# Operator-filled Packer vars — may reference local ISO paths + is where checksums land. The
+# .example is committed; the real auto-loaded file is not.
+*.auto.pkrvars.hcl
+!*.auto.pkrvars.hcl.example
+
+# Packer working artefacts
+packer_cache/
+crash.log
+*.log
+
+# Any rendered answer file (we render via cd_content in-memory, but guard against a stray copy)
+answer_files/autounattend.xml

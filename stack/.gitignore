@@ -1,0 +1,15 @@
+# Operator-supplied Check Point agent installer(s) - licensed, customer-specific, per-POV.
+# NEVER committed. Keep the dir + its README/.gitkeep, ignore everything else.
+files/*
+!files/README.md
+!files/.gitkeep
+
+# Locally-built payload ISO (rebuilt from payload/ + files/ on every apply).
+build/*
+!build/.gitkeep
+
+# Local state + provider cache
+.terraform/
+*.tfstate
+*.tfstate.*
+shared.auto.tfvars

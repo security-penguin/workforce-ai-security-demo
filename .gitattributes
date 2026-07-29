@@ -1,0 +1,4 @@
+# Windows PowerShell scripts must keep CRLF line endings and stay ASCII — Windows PowerShell
+# (as run by Packer/Cloudbase-Init) misparses LF-only or UTF-8 non-ASCII scripts.
+*.ps1 text eol=crlf
+*.ps1.tftpl text eol=crlf

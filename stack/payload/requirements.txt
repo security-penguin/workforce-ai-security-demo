@@ -1,0 +1,8 @@
+# Python deps for run_demo.py + run_desktop_demo.py (installed by Setup.ps1 on the VM).
+# `playwright install chromium` fetches the browser separately (Setup.ps1 runs it).
+playwright>=1.47,<2
+PyYAML>=6,<7
+# run_desktop_demo.py: drive native desktop apps (Claude Desktop, ChatGPT, Copilot) via Windows
+# UI Automation, injecting prompt text through the clipboard.
+pywinauto>=0.6.9,<0.7
+pyperclip>=1.9,<2
