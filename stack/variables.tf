@@ -19,18 +19,18 @@ variable "proxmox_node_addresses" {
 
 variable "proxmox_node" {
   description = <<-EOT
-    Proxmox CLUSTER node to host this VM. Default 'pve3' (YOUR-NODE) — the Win11-capable node
+    Proxmox CLUSTER node to host this VM. Default 'your Proxmox node' (YOUR-NODE) — the Win11-capable node
     the golden template is built on (i7-9700, on Win11's supported-CPU list; OVMF + swtpm present).
     The Windows VM is heavier than the Linux demo VMs; confirm free capacity (`pvesh get /nodes` or
     the UI) before apply. If you move nodes, template_vm_id must move with it (the template lives on
     a specific node).
   EOT
   type        = string
-  default     = "pve3"
+  default     = "YOUR-NODE"
 }
 
 variable "template_vm_id" {
-  description = "Proxmox VM ID of the Windows 11 golden template to clone (built by packer/windows11-template). 9100 on pve3. Must exist on var.proxmox_node before apply."
+  description = "Proxmox VM ID of the Windows 11 golden template to clone (built by packer/windows11-template). 9100 on your Proxmox node. Must exist on var.proxmox_node before apply."
   type        = number
   default     = 9100
 }
@@ -66,9 +66,9 @@ variable "root_disk_size_gb" {
 }
 
 variable "root_datastore_id" {
-  description = "Proxmox datastore ID for the root disk. local-ssd (lvmthin, ~1.8 TB free on pve3)."
+  description = "Proxmox datastore ID for the root disk. local-lvm (lvmthin, ~1.8 TB free on your Proxmox node)."
   type        = string
-  default     = "local-ssd"
+  default     = "local-lvm"
 }
 
 variable "iso_datastore_id" {

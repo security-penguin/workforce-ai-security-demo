@@ -7,15 +7,15 @@
 #   PKR_VAR_proxmox_token_secret  — from 1Password (crux-proxmox-tofu-token)
 #   PKR_VAR_admin_password        — a throwaway build-only password (invalidated by sysprep)
 
-# ── Proxmox (pve3 = YOUR-NODE, the Win11-capable node — see ADR-I023) ─────
+# ── Proxmox (your Proxmox node = YOUR-NODE, the Win11-capable node — see ADR-I023) ─────
 proxmox_url = "https://YOUR-NODE.YOUR-TAILNET.ts.net:8006/api2/json"
 # The token ID + secret are DERIVED by `make op-win-template-build` from PROXMOX_VE_API_TOKEN
 # (id = the part before '=', secret = the part after). Do NOT set proxmox_token_id here — an
 # auto.pkrvars value OVERRIDES the derived one, and a wrong id (e.g. the old placeholder
-# "root@pam!tofu" vs the real "tofu@pve!crux-infra") is a 401 "Authentication failed". Only set
+# "root@pam!tofu" vs the real "tofu@pve!your-token-id") is a 401 "Authentication failed". Only set
 # it — to your EXACT token id — if you run packer BY HAND without the make target:
-#   proxmox_token_id = "tofu@pve!crux-infra"
-proxmox_node = "pve3"
+#   proxmox_token_id = "tofu@pve!your-token-id"
+proxmox_node = "YOUR-NODE"
 
 # ── Template identity ─────────────────────────────────────────────────────────
 template_vm_id = 9100
@@ -44,9 +44,9 @@ sockets  = 1
 memory   = 8192
 disk_size = "64G"
 
-os_storage_pool  = "local-ssd"
-efi_storage_pool = "local-ssd"
-tpm_storage_pool = "local-ssd"
+os_storage_pool  = "local-lvm"
+efi_storage_pool = "local-lvm"
+tpm_storage_pool = "local-lvm"
 iso_storage_pool = "local"
 bridge           = "vmbr0"
 

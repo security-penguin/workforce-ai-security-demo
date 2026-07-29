@@ -35,6 +35,8 @@ RUNNER = docker run --rm $(DOCKER_FLAGS) \
 	-e TF_VAR_tailscale_oauth_client_id \
 	-e TF_VAR_tailscale_oauth_client_secret \
 	-e PROXMOX_VE_API_TOKEN \
+	-e PKR_VAR_proxmox_token_secret \
+	-e PKR_VAR_admin_password \
 	-e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY \
 	--entrypoint sh $(IMAGE)
 endif
@@ -80,6 +82,15 @@ rebuild: ## Rebuild the demo VM from the golden template (cattle — destroys + 
 destroy: ## Tear the demo VM (and its Cloudflare edge) down
 	$(RUNNER) -c 'cd $(STACK_DIR) && tofu init $(INIT_ARGS) && tofu destroy'
 
+.PHONY: win-template-validate
+win-template-validate: ## Syntax-check the Windows 11 Packer template (credential-free)
+	$(RUNNER) -c 'cd packer/windows11-template && packer init . && packer validate -syntax-only .'
+
+.PHONY: win-template-build
+win-template-build: ## Build the Windows 11 golden template (needs PROXMOX_VE_API_TOKEN + staged ISOs)
+	@test -n "$$PROXMOX_VE_API_TOKEN" || { echo "ERROR: PROXMOX_VE_API_TOKEN unset - use 'make op-win-template-build', or export it." >&2; exit 2; }
+	$(RUNNER) -c 'cd packer/windows11-template && packer init . && packer validate . && packer build .'
+
 .PHONY: shell
 shell: ## Interactive shell in the toolbox
 	$(RUNNER)
@@ -96,3 +107,7 @@ op-destroy: ## destroy with secrets from 1Password
 	op run --env-file=$(OP_ENV) -- $(MAKE) destroy
 op-shell:   ## toolbox shell with secrets from 1Password
 	op run --env-file=$(OP_ENV) -- $(MAKE) shell
+
+.PHONY: op-win-template-build
+op-win-template-build: ## Build the golden template with secrets from 1Password
+	op run --env-file=$(OP_ENV) -- $(MAKE) win-template-build

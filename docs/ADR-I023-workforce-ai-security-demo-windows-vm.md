@@ -5,6 +5,14 @@
 
 ---
 
+> **Provenance.** These decision records were written inside a larger private infrastructure estate
+> and extracted with the demo. References to other `ADR-I0xx` records (e.g. ADR-I002 for the
+> "public edge = Cloudflare, private plane = Tailscale" split, ADR-I005 for encrypted state, ADR-I007
+> for on-prem Proxmox hosting) and to estate-only paths (`ansible/roles/…`, other `tofu/stacks/…`)
+> point at things in **that** estate and are **not included here** — they are kept because they
+> explain *why* this design looks the way it does. Everything you need to run the demo is in this repo.
+
+
 ## Context
 
 Check Point sells a **Workforce AI Security** agent that watches what employees paste into public
@@ -25,7 +33,7 @@ Constraints and precedents already in the estate:
 - **`cpu.type = "host"`** is the established pattern for pinned appliance/demo VMs (ADR-I018 for the
   Check Point appliance, ADR-I020 for Lakera, ADR-I021 for the k3s nodes). It is also a hard
   **requirement** here for a different reason: Windows 11's Setup gates on a supported CPU, and only
-  full host passthrough presents one. pve3 (`YOUR-NODE`) is an OptiPlex 7070 / **i7-9700**
+  full host passthrough presents one. your Proxmox node (`YOUR-NODE`) is an OptiPlex 7070 / **i7-9700**
   (9th-gen) — confirmed on Microsoft's Windows 11 supported-CPU list, with OVMF + swtpm present and
   ~1.8 TB free on `local-ssd`.
 - **Every other VM in the estate is Linux**, provisioned as a clone of a shared cloud-init template.
@@ -42,7 +50,7 @@ cloud-init/Ansible role on Windows** for per-POV first-boot configuration.
 
 **Build a Windows 11 Pro golden Proxmox template with Packer (`packer/windows11-template`,
 `proxmox-iso` builder), and clone it per POV from a standalone tofu stack
-(`tofu/stacks/44-workforce-ai-security-demo`) — the same VM-shell-per-demo shape as
+(`the stack/ directory`) — the same VM-shell-per-demo shape as
 `43-lakera-guard-demo`, with Cloudbase-Init standing in for cloud-init/Ansible on the Windows side.**
 
 - **Packer, not a hand-built template.** A Windows 11 unattended install has many fiddly,
@@ -52,17 +60,14 @@ cloud-init/Ansible role on Windows** for per-POV first-boot configuration.
   Doing that by hand is unrepeatable and undocumented; Packer's `proxmox-iso` builder codifies the
   whole sequence and ends by converting the result to a Proxmox template, exactly mirroring what
   `ansible/roles/pve_template` does for Linux. The Packer config is committed and version-pinned; the
-  ISOs and secrets are not. **The build runs through the same pinned toolbox as every other estate
-  operation** — Packer is added to `tools/Dockerfile` and driven by `make op-win-template-build`
-  (secrets injected by `op run`, same as `make op-apply`), exactly the "toolbox is the entrypoint"
-  model CLAUDE.md mandates. It talks to the live Proxmox API and drives Windows Setup, so like
-  `tofu plan/apply` it is operator-run from a tailnet-joined machine, **never a CI gate** (Packer is
-  not wired into `lint-ci.yml`). The repo **devcontainer** is just the editing environment; it does
-  not run the build.
+  ISOs and secrets are not. **The build runs through the same pinned toolbox as every other operation in this
+  repo** - Packer ships in `tools/Dockerfile` and is driven by `make op-win-template-build` (secrets
+  injected by `op run`, same as `make op-apply`). It talks to the live Proxmox API and drives Windows Setup, so like
+  `tofu plan/apply` it is operator-run from a machine that can reach Proxmox, **never a CI gate**.
 
 - **Windows 11 hardware shape, explicitly.** `bios = ovmf` + `efi_config { pre_enrolled_keys }`
   (Secure Boot), `tpm_config { tpm_version = "v2.0" }`, `machine = q35`, `cpu_type = host`. All four
-  are required by Win11 Setup; all four are available on pve3 (verified live).
+  are required by Win11 Setup; all four are available on your Proxmox node (verified live).
 
 - **Windows 11 Pro, generic key, deferred activation.** The template embeds Microsoft's *public*
   generic Pro key — enough to select the Pro edition and get Setup past the key prompt — and does
@@ -91,10 +96,9 @@ cloud-init/Ansible role on Windows** for per-POV first-boot configuration.
   VM. The per-POV local-admin password and the Tailscale OAuth creds are sensitive, env-only tofu
   variables, matching every other stack.
 
-- **Two units, two PRs.** The Packer golden template (this ADR + `packer/windows11-template` + the
-  devcontainer) ships as one reviewable PR whose acceptance gate is a validated template build; the
-  per-POV tofu stack + Playwright payload + runbook ship as a second PR. They are coupled only by the
-  template VM ID (`9100`), the same way `43-lakera-guard-demo` couples to the Ubuntu template ID.
+- **Two units.** The Packer golden template (`packer/windows11-template`) and the per-POV tofu stack
+  (`stack/`) are independent: they are coupled only by the template VM ID (`9100`). Build the template
+  once, then clone from it per POV.
 
 ## Consequences
 
@@ -128,4 +132,4 @@ addressed by isolating each site's selectors — see the payload README, not thi
   inbound)
 - ADR-I021 (k3s `cpu.type = host` — the passthrough/no-live-migration tradeoff)
 - `packer/windows11-template/README.md` (build procedure + live-validation checklist)
-- `docs/runbooks/16-workforce-ai-security-demo-bringup.md` (end-to-end bring-up)
+- `docs/16-workforce-ai-security-demo-bringup.md` (end-to-end bring-up)

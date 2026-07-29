@@ -1,15 +1,13 @@
 # Windows 11 Pro golden-template build for the on-prem Proxmox cluster (ADR-I023).
 #
-# Produces a sysprep'd, generalized Proxmox TEMPLATE (VM 9100 on pve3) that
-# tofu/stacks/44-workforce-ai-security-demo clones per POV. This is the Windows analogue of
-# ansible/roles/pve_template (which builds the Ubuntu cloud-init template) — there is no Ansible
-# Windows-template equivalent, and a Windows unattended install (TPM/Secure Boot, virtio driver
+# Produces a sysprep'd, generalized Proxmox TEMPLATE (VM 9100 on your Proxmox node) that the stack/
+# OpenTofu config clones per POV. A Windows unattended install (TPM/Secure Boot, virtio driver
 # injection during partitioning, Cloudbase-Init, sysprep) is exactly what Packer's proxmox-iso
 # builder exists to orchestrate. See ADR-I023 for the Packer-vs-hand-built decision.
 #
 # THIS BUILD IS NOT credential-free and does NOT run in the CI toolbox — it talks to the real
 # Proxmox API, boots a VM, and drives Windows Setup. Run it from a tailnet-joined operator machine
-# (the devcontainer, see .devcontainer/ + README) with the two PKR_VAR_* secrets sourced from
+# (the toolbox, see tools/Dockerfile + README) with the two PKR_VAR_* secrets sourced from
 # 1Password. See README.md for the end-to-end procedure and the live-validation checklist.
 
 packer {

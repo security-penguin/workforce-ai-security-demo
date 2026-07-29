@@ -135,7 +135,7 @@
           <WillShowUI>OnError</WillShowUI>
         </ProductKey>
         <AcceptEula>true</AcceptEula>
-        <FullName>crux-infra</FullName>
+        <FullName>Demo Lab</FullName>
         <Organization>Demo Lab</Organization>
       </UserData>
 

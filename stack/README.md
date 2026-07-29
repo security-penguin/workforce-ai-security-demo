@@ -5,9 +5,9 @@ desktop cloned from the golden template, with the Check Point agent, Playwright,
 prompt set, so an SE can show the agent flagging sensitive prompts against public AI chat sites live
 and rebuild the VM identically for the next customer.
 
-Decision record: **[ADR-I023](../../../docs/adr/ADR-I023-workforce-ai-security-demo-windows-vm.md)**.
-Bring-up: **[runbook 16](../../../docs/runbooks/16-workforce-ai-security-demo-bringup.md)**.
-Golden template build: **[`packer/windows11-template`](../../../packer/windows11-template)** — build
+Decision record: **[ADR-I023](../docs/ADR-I023-workforce-ai-security-demo-windows-vm.md)**.
+Bring-up: **[runbook 16](../docs/16-workforce-ai-security-demo-bringup.md)**.
+Golden template build: **[`packer/windows11-template`](../packer/windows11-template)** — build
 that first; this stack clones its output (VM `9100`).
 
 ## What this stack owns vs. what runs on the VM
@@ -26,15 +26,15 @@ config), the same division `43-lakera-guard-demo` uses with cloud-init + Ansible
 
 ## Prerequisites
 
-1. **The golden template exists.** `packer/windows11-template` has built VM `9100` on `pve3`. This
+1. **The golden template exists.** `packer/windows11-template` has built VM `9100` on `your Proxmox node`. This
    stack cannot apply without it.
-2. **Confirm node capacity.** `pve3` (YOUR-NODE) is the target — the Win11-capable node. A
+2. **Confirm node capacity.** `your Proxmox node` (YOUR-NODE) is the target — the Win11-capable node. A
    Windows VM is heavier than the Linux demo VMs; check free RAM/CPU (`pvesh get /nodes` or the UI)
    before apply.
 3. **Drop the CP installer** into `files/` and set `cp_installer_filename` (+ `cp_installer_silent_args`
    for an EXE). See [`files/README.md`](files/README.md). Leave it empty to build without the agent.
 4. **Standard stack env** (break-glass / 1Password —
-   `op run --env-file=secrets.op.env -- make op-apply STACK=44-workforce-ai-security-demo`):
+   `op run --env-file=secrets.op.env -- make op-apply`):
    `TF_VAR_state_passphrase`, `PROXMOX_VE_API_TOKEN`, `TAILSCALE_TAILNET`, the **tag:demo** OAuth
    client `TF_VAR_tailscale_oauth_client_id`/`_secret` (the SAME dedicated client `43` uses — NOT the
    shared client; see `versions.tf`), and **`TF_VAR_windows_admin_password`** (the per-POV RDP
@@ -43,8 +43,8 @@ config), the same division `43-lakera-guard-demo` uses with cloud-init + Ansible
 ## Provisioning
 
 ```sh
-make op-plan  STACK=44-workforce-ai-security-demo    # review the VM + payload ISO + userdata
-make op-apply STACK=44-workforce-ai-security-demo
+make op-plan    # review the VM + payload ISO + userdata
+make op-apply
 ```
 
 On first boot Cloudbase-Init runs the userdata → `Setup.ps1`. Then RDP to

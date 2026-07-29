@@ -33,8 +33,8 @@ variable "proxmox_token_secret" {
 
 variable "proxmox_node" {
   type        = string
-  description = "Proxmox cluster node to build ON. pve3 (YOUR-NODE) — an OptiPlex 7070 / i7-9700, confirmed on Windows 11's supported-CPU list, with OVMF + swtpm present and ~1.8 TB free on local-ssd."
-  default     = "pve3"
+  description = "Proxmox cluster node to build ON. your Proxmox node (YOUR-NODE) — an OptiPlex 7070 / i7-9700, confirmed on Windows 11's supported-CPU list, with OVMF + swtpm present and ~1.8 TB free on local-lvm."
+  default     = "YOUR-NODE"
 }
 
 # ── Template identity ─────────────────────────────────────────────────────────
@@ -59,7 +59,7 @@ variable "template_description" {
 # ── ISOs (operator-supplied, staged on the node's `local` datastore) ──────────
 variable "iso_storage_pool" {
   type        = string
-  description = "Proxmox storage that holds ISOs and can build the answer-file ISO. `local` (dir-backed) on pve3 has the ISO/snippets content types enabled."
+  description = "Proxmox storage that holds ISOs and can build the answer-file ISO. `local` (dir-backed) on your Proxmox node has the ISO/snippets content types enabled."
   default     = "local"
 }
 
@@ -127,20 +127,20 @@ variable "disk_size" {
 
 variable "os_storage_pool" {
   type        = string
-  description = "Proxmox storage for the OS disk. local-ssd (lvmthin, ~1.8 TB free on pve3)."
-  default     = "local-ssd"
+  description = "Proxmox storage for the OS disk. local-lvm (lvmthin, ~1.8 TB free on your Proxmox node)."
+  default     = "local-lvm"
 }
 
 variable "efi_storage_pool" {
   type        = string
-  description = "Storage for the EFI vars disk (tiny). local-ssd."
-  default     = "local-ssd"
+  description = "Storage for the EFI vars disk (tiny). local-lvm."
+  default     = "local-lvm"
 }
 
 variable "tpm_storage_pool" {
   type        = string
-  description = "Storage for the TPM state (tiny). local-ssd."
-  default     = "local-ssd"
+  description = "Storage for the TPM state (tiny). local-lvm."
+  default     = "local-lvm"
 }
 
 variable "bridge" {

@@ -5,6 +5,14 @@
 
 ---
 
+> **Provenance.** These decision records were written inside a larger private infrastructure estate
+> and extracted with the demo. References to other `ADR-I0xx` records (e.g. ADR-I002 for the
+> "public edge = Cloudflare, private plane = Tailscale" split, ADR-I005 for encrypted state, ADR-I007
+> for on-prem Proxmox hosting) point at decisions in **that** estate and are **not included here** —
+> they are kept because they explain *why* this design looks the way it does. Everything you need to
+> run the demo is in this repo.
+
+
 ## Context
 
 The Workforce AI Security demo VM (ADR-I023, stack `44-workforce-ai-security-demo`) is reached today

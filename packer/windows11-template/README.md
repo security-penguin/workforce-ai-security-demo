@@ -1,24 +1,24 @@
 # Windows 11 Pro golden template (Packer) — `packer/windows11-template`
 
-Builds a sysprep'd, generalized **Proxmox template** (VM `9100` on **pve3**) that
-[`tofu/stacks/44-workforce-ai-security-demo`](../../tofu/stacks/44-workforce-ai-security-demo)
+Builds a sysprep'd, generalized **Proxmox template** (VM `9100` on **your Proxmox node**) that
+the [`stack/`](../../stack) OpenTofu config
 clones into a fresh Windows 11 VM per Check Point Workforce-AI-Security POV.
 
-Decision record: **[ADR-I023](../../docs/adr/ADR-I023-workforce-ai-security-demo-windows-vm.md)**.
+Decision record: **[ADR-I023](../../docs/ADR-I023-workforce-ai-security-demo-windows-vm.md)**.
 Bring-up procedure (build → per-POV apply → live demo → rebuild):
-**[runbook 16](../../docs/runbooks/16-workforce-ai-security-demo-bringup.md)**.
+**[runbook 16](../../docs/16-workforce-ai-security-demo-bringup.md)**.
 
-This is the Windows analogue of `ansible/roles/pve_template` (which builds the Ubuntu cloud-init
-template). There is no Ansible equivalent for Windows, and a Windows 11 unattended install —
-TPM/Secure Boot, virtio driver injection during partitioning, Cloudbase-Init, sysprep — is exactly
-what Packer's `proxmox-iso` builder is for. See ADR-I023 for the Packer-vs-hand-built decision.
+A Windows 11 unattended install — TPM/Secure Boot, virtio driver injection during partitioning,
+Cloudbase-Init, sysprep — is exactly what Packer's `proxmox-iso` builder is for. See ADR-I023 for the
+Packer-vs-hand-built decision.
 
-> ### ⚠️ Status: not yet validated end-to-end
-> A Windows 11 unattended install is fiddly and **must be validated against the real cluster before
-> this is trusted for a live customer demo.** The build cannot run until an operator downloads and
-> stages the standard Windows 11 ISO (below). Work the **[live-validation checklist](#live-validation-checklist)**
-> until a clone boots, gets an IP, runs Cloudbase-Init, and accepts RDP — only then is the template
-> a "golden" one.
+> ### Status: validated end-to-end
+> This config has been built and validated against a real Proxmox cluster — the template builds, and
+> clones boot, get an IP, run Cloudbase-Init, install the Check Point agent + demo payload, and accept
+> RDP. A Windows 11 unattended install is still fiddly and **environment-specific**: you must stage
+> your own ISOs, and the two things most likely to need tuning for your hardware are the **virtio
+> driver letter in WinPE** and the **boot-from-CD keypress timing**. Work the
+> **[live-validation checklist](#live-validation-checklist)** on your first build.
 
 ## How it runs — the toolbox, via `make` (ADR-I023)
 
@@ -29,9 +29,8 @@ carries Packer) and is driven by `make`, with secrets injected by `op run`:
 make op-win-template-build      # op run -> toolbox -> packer init + validate + build
 ```
 
-It talks to the **real Proxmox API**, boots a VM, and drives Windows Setup — an operator-run,
-tailnet-joined workflow, **never a CI gate** (Packer isn't wired into `lint-ci.yml`). The
-`.devcontainer/` is just the editing environment; it does not run the build. `make op-win-template-build`
+It talks to the **real Proxmox API**, boots a VM, and drives Windows Setup, so it is operator-run from
+a machine that can reach Proxmox — **never a CI gate**. `make op-win-template-build`
 needs no secret beyond what `make op-apply` already uses — it derives Packer's token from
 `PROXMOX_VE_API_TOKEN` and auto-generates a throwaway build-only WinRM password (invalidated by
 sysprep). If the toolbox can't resolve the node's `*.ts.net` API FQDN, add MagicDNS:
@@ -39,19 +38,20 @@ sysprep). If the toolbox can't resolve the node's `*.ts.net` API FQDN, add Magic
 
 ## Prerequisites
 
-1. **Tailnet + Proxmox reachability.** The toolbox reaches `YOUR-NODE.YOUR-TAILNET.ts.net:8006`
-   over the host's Tailscale (ADR-I011). pve3 (an OptiPlex 7070 / i7-9700) is the build target: its
-   CPU is on Windows 11's supported list, with OVMF + swtpm present and ~1.8 TB free on `local-ssd`.
+1. **Proxmox reachability.** The toolbox must reach your node's API (e.g.
+   `YOUR-NODE.YOUR-TAILNET.ts.net:8006` if you front it with Tailscale, or its LAN address). The build
+   node needs **OVMF + swtpm** present, a **CPU on Windows 11's supported list** (the VM uses
+   `cpu.type=host`, so the guest sees the real CPU and Setup gates on it), and ~100 GB free.
 2. **`make op-win-template-build`** handles Packer + secrets. `packer init` (run by the target)
    fetches the `hashicorp/proxmox` and `rgl/windows-update` plugins. Running it by hand instead
    (`make op-shell`, then `cd packer/windows11-template && packer build .`) works too — just export
    `PKR_VAR_proxmox_token_secret` + `PKR_VAR_admin_password` yourself first.
-3. **The two ISOs staged on pve3's `local` datastore** (see below). The **Cloudbase-Init MSI is NOT
+3. **The two ISOs staged on your Proxmox node's `local` datastore** (see below). The **Cloudbase-Init MSI is NOT
    staged** — the build VM downloads it itself (below).
 
 ### ISOs
 
-Both ISOs live in `/var/lib/vz/template/iso/` on pve3 (the `local` datastore). Neither is committed.
+Both ISOs live in `/var/lib/vz/template/iso/` on your Proxmox node (the `local` datastore). Neither is committed.
 
 - **Windows 11 ISO — the standard free download.** Get the official **multi-edition** ISO from
   Microsoft (microsoft.com/software-download/windows11 → "Download Windows 11 Disk Image (ISO) for
