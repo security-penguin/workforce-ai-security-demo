@@ -48,5 +48,19 @@ JSON
 
 mkdir -p "$(dirname "$OUT_ISO")"
 # -J (Joliet) + -R (Rock Ridge) for Windows-readable long filenames; -V sets the volume label.
-genisoimage -quiet -J -R -V CPDEMO -o "$OUT_ISO" "$STAGE"
+# genisoimage (Linux) and mkisofs (macOS/cdrtools) are interchangeable here; xorriso can also
+# emulate mkisofs. Pick whichever is on PATH so `make LOCAL=1` works off a host too.
+if command -v genisoimage >/dev/null 2>&1; then
+  ISO_TOOL="genisoimage"
+elif command -v mkisofs >/dev/null 2>&1; then
+  ISO_TOOL="mkisofs"
+elif command -v xorrisofs >/dev/null 2>&1; then
+  ISO_TOOL="xorrisofs"
+else
+  echo "ERROR: need genisoimage, mkisofs or xorrisofs on PATH to build the payload ISO." >&2
+  echo "       Install one (Debian: genisoimage / macOS: brew install cdrtools) or use the" >&2
+  echo "       containerised path: make toolbox-build && make apply" >&2
+  exit 1
+fi
+"$ISO_TOOL" -quiet -J -R -V CPDEMO -o "$OUT_ISO" "$STAGE"
 echo "Built payload ISO: $OUT_ISO (installer: ${CP_INSTALLER:-<none>})"

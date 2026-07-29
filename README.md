@@ -72,14 +72,46 @@ Some prompts store credential-shaped values **split** under a `parts:` map and t
 at run time — so secret scanners stay green on the repo while the AI chat still receives the full value.
 Keep that convention for any new credential-like test data, and never put a *real* secret there.
 
-## The toolbox image
+## Running the tooling — two options
 
-`make` runs everything in a container. Set `IMAGE` to one that has `tofu`, `genisoimage`, and (for the
-template build) `packer`:
+Every `make` target runs the same way whether you containerise or not.
+
+### Option 1 — containerised (recommended, no host installs)
+
+Build the toolbox once. It is self-contained and pins every tool with a sha256-verified download
+(`tofu`, `packer`, `genisoimage`, `python3`+`pyyaml`, `shellcheck`, `gitleaks`, `openssh`):
 
 ```sh
-make IMAGE=your-registry/your-toolbox:tag validate
+make toolbox-build      # builds workforce-ai-security-demo-toolbox:local from tools/Dockerfile
+make check              # then use any target normally
+make op-apply
 ```
+
+### Option 2 — your own local tools
+
+If you already have the tools on `PATH`, add `LOCAL=1` to any target and Docker is skipped entirely:
+
+```sh
+make LOCAL=1 doctor     # what have I got / what is missing?
+make LOCAL=1 check
+make LOCAL=1 op-apply
+```
+
+You need: **tofu**, **genisoimage** (payload ISO), **python3 + pyyaml**, and **packer** only if you
+build the golden template. `shellcheck`/`gitleaks` are optional (the checks skip them politely).
+
+```sh
+# macOS
+brew install opentofu packer cdrtools shellcheck gitleaks && pip3 install pyyaml   # cdrtools provides mkisofs
+# Debian/Ubuntu
+sudo apt install genisoimage python3-yaml shellcheck   # tofu/packer: use their official repos
+```
+
+> On macOS `genisoimage` is provided as `mkisofs` by `cdrtools`; `stack/scripts/build-payload-iso.sh`
+> accepts either. If neither is present, use Option 1.
+
+`make doctor` (with or without `LOCAL=1`) prints exactly which tools resolve, so you can see what a
+given path is missing before you run a deploy.
 
 ## Documentation
 

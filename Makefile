@@ -1,17 +1,34 @@
 # Workforce AI Security POV demo — operator entrypoint.
 #
-# Everything runs inside a pinned toolbox container so you do not need tofu/packer/genisoimage on the
-# host. Secrets are injected on the HOST by `op run` (1Password) and forwarded into the container by
-# name — the container never sees your 1Password session. See README.md.
+# TWO WAYS TO RUN:
+#
+#   1. Containerised (default, recommended) — no host tool installs. Build the toolbox once:
+#          make toolbox-build
+#      then use any target normally:  make check / make op-apply
+#
+#   2. Straight off your host — if you already have tofu, packer, genisoimage, python3+pyyaml
+#      (and optionally shellcheck/gitleaks) on PATH:
+#          make LOCAL=1 check
+#          make LOCAL=1 op-apply
+#      Add `LOCAL=1` to any target. `make doctor` tells you what is missing.
+#
+# Secrets are injected on the HOST by `op run` (1Password) and passed in by name — the container
+# never sees your 1Password session. See README.md and secrets.op.env.example.
 
-IMAGE ?= ghcr.io/hashicorp/terraform:latest   # override with your own toolbox image (see README)
+IMAGE     ?= workforce-ai-security-demo-toolbox:local
 STACK_DIR := stack
 OP_ENV    ?= secrets.op.env
 DOCKER_FLAGS ?= -it
+LOCAL     ?= 0
 
-# Forward only the env vars the stack needs. Values stay on the host; only names are listed here.
-RUN_IN_CONTAINER = docker run --rm $(DOCKER_FLAGS) \
+# Every target runs its command through $(RUNNER) -c '<cmd>', which works identically for
+# `sh -c` (host) and `docker run ... --entrypoint sh` (container).
+ifeq ($(LOCAL),1)
+RUNNER = sh
+else
+RUNNER = docker run --rm $(DOCKER_FLAGS) \
 	-v "$(PWD)":/work -w /work \
+	-v "$(HOME)/.ssh":/root/.ssh:ro \
 	-e TF_VAR_state_passphrase \
 	-e TF_VAR_windows_admin_password \
 	-e TF_VAR_cloudflare_api_token \
@@ -20,6 +37,7 @@ RUN_IN_CONTAINER = docker run --rm $(DOCKER_FLAGS) \
 	-e PROXMOX_VE_API_TOKEN \
 	-e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY \
 	--entrypoint sh $(IMAGE)
+endif
 
 .DEFAULT_GOAL := help
 
@@ -27,33 +45,44 @@ RUN_IN_CONTAINER = docker run --rm $(DOCKER_FLAGS) \
 help: ## Show this help
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-22s\033[0m %s\n", $$1, $$2}'
 
+.PHONY: toolbox-build
+toolbox-build: ## Build the toolbox image (tofu, packer, genisoimage, python+yaml, shellcheck, gitleaks)
+	docker build -t "$(IMAGE)" tools/
+
+.PHONY: doctor
+doctor: ## Check which tools are available (use with LOCAL=1 to check your host)
+	@$(RUNNER) -c 'for t in tofu packer genisoimage python3 shellcheck gitleaks; do \
+		if command -v $$t >/dev/null 2>&1; then printf "  ok      %s (%s)\n" "$$t" "$$(command -v $$t)"; \
+		else printf "  MISSING %s\n" "$$t"; fi; done; \
+		python3 -c "import yaml" 2>/dev/null && echo "  ok      python3 pyyaml" || echo "  MISSING python3 pyyaml (pip install pyyaml)"'
+
 .PHONY: check
 check: ## Repo gates: prompt library, drivers, no hardcoded creds, ASCII PowerShell, shellcheck
-	$(RUN_IN_CONTAINER) -c 'bash scripts/check.sh'
+	$(RUNNER) -c 'bash scripts/check.sh'
 
 .PHONY: validate
 validate: ## Credential-free syntax + format check
-	$(RUN_IN_CONTAINER) -c 'cd $(STACK_DIR) && tofu init -backend=false >/dev/null && tofu validate && tofu fmt -check -recursive .'
+	$(RUNNER) -c 'cd $(STACK_DIR) && tofu init -backend=false >/dev/null && tofu validate && tofu fmt -check -recursive .'
 
 .PHONY: plan
 plan: ## Plan the stack (needs credentials — prefer `make op-plan`)
-	$(RUN_IN_CONTAINER) -c 'cd $(STACK_DIR) && tofu init $(INIT_ARGS) && tofu plan'
+	$(RUNNER) -c 'cd $(STACK_DIR) && tofu init $(INIT_ARGS) && tofu plan'
 
 .PHONY: apply
 apply: ## Apply the stack (needs credentials — prefer `make op-apply`)
-	$(RUN_IN_CONTAINER) -c 'cd $(STACK_DIR) && tofu init $(INIT_ARGS) && tofu apply'
+	$(RUNNER) -c 'cd $(STACK_DIR) && tofu init $(INIT_ARGS) && tofu apply'
 
 .PHONY: rebuild
 rebuild: ## Rebuild the demo VM from the golden template (cattle — destroys + recreates it)
-	$(RUN_IN_CONTAINER) -c 'cd $(STACK_DIR) && tofu init $(INIT_ARGS) && tofu apply -replace=proxmox_virtual_environment_vm.demo'
+	$(RUNNER) -c 'cd $(STACK_DIR) && tofu init $(INIT_ARGS) && tofu apply -replace=proxmox_virtual_environment_vm.demo'
 
 .PHONY: destroy
 destroy: ## Tear the demo VM (and its Cloudflare edge) down
-	$(RUN_IN_CONTAINER) -c 'cd $(STACK_DIR) && tofu init $(INIT_ARGS) && tofu destroy'
+	$(RUNNER) -c 'cd $(STACK_DIR) && tofu init $(INIT_ARGS) && tofu destroy'
 
 .PHONY: shell
 shell: ## Interactive shell in the toolbox
-	$(RUN_IN_CONTAINER)
+	$(RUNNER)
 
 # ── With secrets injected from 1Password (recommended) ────────────────────────
 .PHONY: op-plan op-apply op-rebuild op-destroy op-shell
