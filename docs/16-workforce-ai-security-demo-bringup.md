@@ -17,36 +17,31 @@ and [`payload/README.md`](../stack/payload/README.md).
 
 ## Prerequisites
 
-- Operator toolbox working (`make op-shell`), 1Password CLI configured for `op run`, tailnet-joined
-  host (Proxmox reachable at `YOUR-NODE.YOUR-TAILNET.ts.net:8006`). Packer ships in the toolbox, so
-  the whole build runs via `make op-win-template-build` (ADR-I023) — no separate Packer install.
-- The **standard Windows 11 ISO** (free multi-edition download from Microsoft — no volume/Enterprise
-  media or product key needed, activation deferred) + the **virtio-win ISO**, both staged on your node's `local` datastore. See the Packer README §ISOs for sourcing + checksums.
-- The **Check Point agent installer** for this POV (its exact filename + silent-install switches).
-- **Confirm capacity** on your Proxmox node (`pvesh get /nodes` or the UI) - a Windows 11 VM needs ~8 GB RAM and 64 GB disk.
+- **The toolbox** (`make toolbox-build`) or the tools on your own PATH (`make LOCAL=1 doctor`).
+- **A Proxmox API token**, exported as `PROXMOX_VE_API_TOKEN='user@realm!token-id=uuid'` — or held in
+  1Password so the `make op-*` targets can inject it (see `secrets.op.env.example`).
+- **The golden template already built** (§1) — that step needs two ISOs staged on the node.
+- **The Check Point agent installer** for this POV (its filename + silent-install switches).
+- **Capacity on the node**: a Windows 11 VM wants ~8 GB RAM and 64 GB disk.
 
 ---
 
 ## 1. Build the Windows 11 golden template (one-time, Packer)
 
-Packer lives in the toolbox now; build via `make` with secrets from 1Password (same model as
-`make op-apply`). First fill the pkrvars checksums, then build:
+**Do this once**, then clone from it per POV. The full walk-through — node requirements, API token,
+staging the two ISOs, and the settings to fill in — is
+**[`packer/windows11-template/README.md`](../packer/windows11-template/README.md)**. In short:
 
 ```sh
 cp packer/windows11-template/windows11.auto.pkrvars.hcl.example \
-   packer/windows11-template/windows11.auto.pkrvars.hcl        # fill ISO filenames + 3 checksums
-make op-win-template-build                                      # add DOCKER_FLAGS="-it --dns 100.100.100.100" if *.ts.net won't resolve
+   packer/windows11-template/windows11.auto.pkrvars.hcl     # then fill it in (README step 4)
+make win-template-build                                      # or: make op-win-template-build
 ```
 
-`op-win-template-build` needs no secret beyond `make op-apply`'s set — it derives Packer's token from
-`PROXMOX_VE_API_TOKEN` and auto-generates a throwaway build-only WinRM password (sysprep invalidates
-it). The Cloudbase-Init MSI is **not** staged — the build VM downloads it (pin its sha256 in the
-pkrvars; see the Packer README §ISOs).
-
-**This must be validated end-to-end** — work the Packer README's live-validation checklist (virtio
-driver drive-letter in WinPE, boot-from-CD timing, edition name, WinRM handshake). Success = a
-Proxmox **template `9100`** on your Proxmox node. Rebuild later by re-staging current ISOs and re-running the
-build.
+Takes ~25-45 min, mostly unattended; watch VM `9100` in the Proxmox console. Done when Packer prints
+`finished` and `9100` shows as a **template**. If it fails, the Packer README's *"If the build fails"*
+table covers the handful of things that genuinely vary by environment (virtio drive letter in WinPE,
+boot-from-CD timing, edition name, WinRM).
 
 ## 2. Clone the per-POV VM (tofu)
 

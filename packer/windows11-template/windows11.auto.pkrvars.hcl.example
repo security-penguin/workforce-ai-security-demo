@@ -1,38 +1,40 @@
-# Example non-secret Packer vars for the Windows 11 golden template (ADR-I023).
+# Your settings for the Windows 11 golden template build.
 #
-# COPY to `windows11.auto.pkrvars.hcl` (gitignored) and fill the two ISO checksums + the
-# Cloudbase-Init hash. Packer auto-loads *.auto.pkrvars.hcl. Secrets are NOT here — the Proxmox
-# token secret and the build admin password are PKR_VAR_* env vars (see README).
+# COPY this to `windows11.auto.pkrvars.hcl` (gitignored; Packer auto-loads it) and fill in the marked
+# values. Walk-through: README.md step 4.
 #
-#   PKR_VAR_proxmox_token_secret  — from 1Password (crux-proxmox-tofu-token)
-#   PKR_VAR_admin_password        — a throwaway build-only password (invalidated by sysprep)
+# NO SECRETS GO IN HERE. The Proxmox token id + secret are derived from PROXMOX_VE_API_TOKEN by
+# `make win-template-build`, and the build-time Windows admin password is generated per run and
+# discarded (sysprep invalidates it). You only need to set PKR_VAR_* by hand if you run `packer build`
+# directly instead of via make:
+#   PKR_VAR_proxmox_token_id / PKR_VAR_proxmox_token_secret / PKR_VAR_admin_password
 
-# ── Proxmox (your Proxmox node = YOUR-NODE, the Win11-capable node — see ADR-I023) ─────
-proxmox_url = "https://YOUR-NODE.YOUR-TAILNET.ts.net:8006/api2/json"
-# The token ID + secret are DERIVED by `make op-win-template-build` from PROXMOX_VE_API_TOKEN
-# (id = the part before '=', secret = the part after). Do NOT set proxmox_token_id here — an
-# auto.pkrvars value OVERRIDES the derived one, and a wrong id (e.g. the old placeholder
-# "root@pam!tofu" vs the real "tofu@pve!your-token-id") is a 401 "Authentication failed". Only set
-# it — to your EXACT token id — if you run packer BY HAND without the make target:
-#   proxmox_token_id = "tofu@pve!your-token-id"
+# ── Proxmox ───────────────────────────────────────────────────────────────────
+# API URL of the node to build ON (must end in /api2/json). Use whatever address you reach it at -
+# a hostname, a LAN IP, or a Tailscale MagicDNS name.
+proxmox_url = "https://YOUR-NODE:8006/api2/json"
+# The node's name IN THE CLUSTER (`pvecm nodes`), which is not necessarily its hostname.
 proxmox_node = "YOUR-NODE"
 
 # ── Template identity ─────────────────────────────────────────────────────────
 template_vm_id = 9100
 template_name  = "windows11-pro-template"
 
-# ── ISOs — upload both to the node's `local` datastore first (README §ISOs) ───
-# Windows 11 ISO: the STANDARD free multi-edition ISO from Microsoft (no volume/Enterprise media
-# needed; activation deferred, no product key required). Operator-downloaded; never committed.
+# ── ISOs — upload both to the node's `local` datastore first (README step 3) ───
+# Windows 11: the STANDARD free multi-edition ISO from Microsoft - no volume/Enterprise media and no
+# product key needed (Pro is selected with Microsoft's public generic key, activation deferred).
+# Set the filenames to match what you uploaded, and the checksums to your own `sha256sum` output.
 windows_iso_file     = "local:iso/Win11_24H2_English_x64.iso"
 windows_iso_checksum = "sha256:REPLACE_WITH_SHA256_OF_YOUR_WINDOWS_ISO"
 
-# virtio-win: Fedora project, freely downloadable. Pinned stable release; verify the sha256 against
-# the project's published CHECKSUM after download (README §ISOs).
+# virtio-win (Fedora project, free): provides the storage driver Setup needs. Verify your download
+# against the project's published CHECKSUM file, then put that sha256 here.
 virtio_iso_file     = "local:iso/virtio-win-0.1.271.iso"
-virtio_iso_checksum = "sha256:REPLACE_WITH_SHA256_FROM_FEDORA_CHECKSUM"
+virtio_iso_checksum = "sha256:REPLACE_WITH_SHA256_OF_YOUR_VIRTIO_ISO"
 
-# ── Cloudbase-Init MSI (pinned; install script verifies this hash) ────────────
+# ── Cloudbase-Init (downloaded BY THE BUILD VM - you do not stage this) ───────
+# The install script verifies this hash and refuses to proceed on a mismatch:
+#   curl -fsSL <the url below> | sha256sum
 cloudbase_init_msi_url    = "https://www.cloudbase.it/downloads/CloudbaseInitSetup_1_1_4_x64.msi"
 cloudbase_init_msi_sha256 = "REPLACE_WITH_SHA256_OF_CLOUDBASE_INIT_MSI"
 
@@ -44,10 +46,14 @@ sockets  = 1
 memory   = 8192
 disk_size = "64G"
 
+# Datastores. os/efi/tpm must accept VM IMAGES (often local-lvm or a ZFS/Ceph pool);
+# iso_storage_pool must be the one holding the ISOs you uploaded.
 os_storage_pool  = "local-lvm"
 efi_storage_pool = "local-lvm"
 tpm_storage_pool = "local-lvm"
 iso_storage_pool = "local"
 bridge           = "vmbr0"
 
+# Local admin account created during the build. Its PASSWORD is generated per run and thrown away -
+# sysprep invalidates it, and the tofu stack sets the real per-POV password on each clone.
 admin_username = "Administrator"

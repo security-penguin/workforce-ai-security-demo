@@ -35,6 +35,7 @@ RUNNER = docker run --rm $(DOCKER_FLAGS) \
 	-e TF_VAR_tailscale_oauth_client_id \
 	-e TF_VAR_tailscale_oauth_client_secret \
 	-e PROXMOX_VE_API_TOKEN \
+	-e PKR_VAR_proxmox_token_id \
 	-e PKR_VAR_proxmox_token_secret \
 	-e PKR_VAR_admin_password \
 	-e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY \
@@ -88,7 +89,12 @@ win-template-validate: ## Syntax-check the Windows 11 Packer template (credentia
 
 .PHONY: win-template-build
 win-template-build: ## Build the Windows 11 golden template (needs PROXMOX_VE_API_TOKEN + staged ISOs)
-	@test -n "$$PROXMOX_VE_API_TOKEN" || { echo "ERROR: PROXMOX_VE_API_TOKEN unset - use 'make op-win-template-build', or export it." >&2; exit 2; }
+	@test -n "$$PROXMOX_VE_API_TOKEN" || { echo "ERROR: PROXMOX_VE_API_TOKEN is unset. Export it as user@realm!token-id=uuid, or use 'make op-win-template-build' to inject it from 1Password." >&2; exit 2; }
+	@test -f packer/windows11-template/windows11.auto.pkrvars.hcl || { echo "ERROR: packer/windows11-template/windows11.auto.pkrvars.hcl is missing. Copy windows11.auto.pkrvars.hcl.example to it and fill in your node + ISO details (see packer/windows11-template/README.md)." >&2; exit 2; }
+	@echo "==> deriving Packer credentials from PROXMOX_VE_API_TOKEN; build admin password is throwaway (sysprep invalidates it)"
+	PKR_VAR_proxmox_token_id="$${PROXMOX_VE_API_TOKEN%%=*}" \
+	PKR_VAR_proxmox_token_secret="$${PROXMOX_VE_API_TOKEN#*=}" \
+	PKR_VAR_admin_password="$${PKR_VAR_admin_password:-Build-$$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')-Tmp1!}" \
 	$(RUNNER) -c 'cd packer/windows11-template && packer init . && packer validate . && packer build .'
 
 .PHONY: shell
