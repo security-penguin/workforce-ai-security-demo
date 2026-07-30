@@ -134,6 +134,19 @@ scheduled task too. Watch the agent's reaction in **Check Point's own console** 
 perform the actions; the timestamped `run-report-*.csv` / `desktop-run-report-*.csv` record what they
 did, nothing about detections.
 
+## 4b. Running several VMs at once
+
+Each instance is an independent VM with its own state, so you can run one per customer:
+
+```sh
+make op-apply   INSTANCE=acme VM_ID=154     # a second VM alongside the default one
+make instances                              # list them
+make op-rebuild INSTANCE=acme VM_ID=154     # reset just that one
+```
+
+`VM_ID` must be unique across the Proxmox cluster and is required for a named instance. See the
+repo README for details.
+
 ## 5. Rebuild between POVs (cattle, not a pet)
 
 Swap the CP installer / edit the prompt library for the next customer, then:

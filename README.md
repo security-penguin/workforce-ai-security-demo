@@ -60,6 +60,33 @@ python run_demo.py --category credit_cards       # or nz_ird, cloud_credentials,
 python run_desktop_demo.py --app claude --category credentials --step
 ```
 
+## Running several demo VMs at once
+
+One VM per customer, or one each for two engineers — each **instance** is an independent VM with its
+own state, so they don't interfere:
+
+```sh
+make op-apply                                   # the default VM  (id 153)
+make op-apply INSTANCE=acme   VM_ID=154         # a second, named workforce-ai-security-demo-acme
+make op-apply INSTANCE=globex VM_ID=155         # a third
+make instances                                  # list what exists
+```
+
+Then target any later command at one of them:
+
+```sh
+make op-rebuild INSTANCE=acme VM_ID=154         # reset just that VM between customers
+make op-destroy INSTANCE=acme VM_ID=154         # tear just that VM down
+```
+
+- **`VM_ID` must be unique across the whole Proxmox cluster** — it is required for a named instance,
+  and the build refuses to run without it rather than colliding with an existing VM.
+- **`VM_NAME`** defaults to `workforce-ai-security-demo-<INSTANCE>`; pass it to choose your own.
+- Each instance gets its own **OpenTofu workspace**, so its state, payload ISO and first-boot script are
+  separate. Omit `INSTANCE` and you are working on the default VM, exactly as before.
+- All instances clone the **same golden template**, so build that once (§ Quick start) and reuse it.
+- They share your Proxmox node, so watch RAM: each VM wants ~8 GB.
+
 ## Reaching the VM
 
 The VM never exposes RDP publicly. Pick whichever suits you:

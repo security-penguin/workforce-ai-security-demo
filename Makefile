@@ -21,6 +21,32 @@ OP_ENV    ?= secrets.op.env
 DOCKER_FLAGS ?= -it
 LOCAL     ?= 0
 
+# ── Multiple demo VMs ─────────────────────────────────────────────────────────
+# Each INSTANCE is an independent VM with its own OpenTofu workspace (its own state), so several can
+# exist side by side - one per customer, or one each for two engineers.
+#
+#   make op-apply                                  # the default instance
+#   make op-apply INSTANCE=acme   VM_ID=154        # a second VM, named ...-acme
+#   make op-apply INSTANCE=globex VM_ID=155        # a third
+#   make instances                                 # list what exists
+#
+# VM_ID must be unique across the whole Proxmox CLUSTER, so it is required for a named instance.
+# VM_NAME defaults to <base>-<INSTANCE>; override it if you want a different display/host name.
+INSTANCE ?= default
+VM_ID    ?=
+VM_NAME  ?=
+
+ifeq ($(INSTANCE),default)
+_INSTANCE_VARS  = $(if $(VM_NAME),-var vm_name=$(VM_NAME),) $(if $(VM_ID),-var vm_id=$(VM_ID),)
+_REQUIRE_VM_ID  = @true
+else
+_INSTANCE_VARS  = -var vm_name=$(if $(VM_NAME),$(VM_NAME),workforce-ai-security-demo-$(INSTANCE)) -var vm_id=$(VM_ID)
+_REQUIRE_VM_ID  = @test -n "$(VM_ID)" || { echo "ERROR: INSTANCE=$(INSTANCE) needs a cluster-unique VM_ID, e.g. make $@ INSTANCE=$(INSTANCE) VM_ID=154" >&2; exit 2; }
+endif
+
+# select-or-create this instance's workspace, so state never mixes between instances
+_WS = tofu workspace select -or-create $(INSTANCE) >/dev/null
+
 # Every target runs its command through $(RUNNER) -c '<cmd>', which works identically for
 # `sh -c` (host) and `docker run ... --entrypoint sh` (container).
 ifeq ($(LOCAL),1)
@@ -69,19 +95,27 @@ validate: ## Credential-free syntax + format check
 
 .PHONY: plan
 plan: ## Plan the stack (needs credentials — prefer `make op-plan`)
-	$(RUNNER) -c 'cd $(STACK_DIR) && tofu init $(INIT_ARGS) && tofu plan'
+	$(_REQUIRE_VM_ID)
+	$(RUNNER) -c 'cd $(STACK_DIR) && tofu init $(INIT_ARGS) && $(_WS) && tofu plan $(_INSTANCE_VARS)'
 
 .PHONY: apply
 apply: ## Apply the stack (needs credentials — prefer `make op-apply`)
-	$(RUNNER) -c 'cd $(STACK_DIR) && tofu init $(INIT_ARGS) && tofu apply'
+	$(_REQUIRE_VM_ID)
+	$(RUNNER) -c 'cd $(STACK_DIR) && tofu init $(INIT_ARGS) && $(_WS) && tofu apply $(_INSTANCE_VARS)'
 
 .PHONY: rebuild
-rebuild: ## Rebuild the demo VM from the golden template (cattle — destroys + recreates it)
-	$(RUNNER) -c 'cd $(STACK_DIR) && tofu init $(INIT_ARGS) && tofu apply -replace=proxmox_virtual_environment_vm.demo'
+rebuild: ## Rebuild a demo VM from the golden template (cattle — destroys + recreates it)
+	$(_REQUIRE_VM_ID)
+	$(RUNNER) -c 'cd $(STACK_DIR) && tofu init $(INIT_ARGS) && $(_WS) && tofu apply -replace=proxmox_virtual_environment_vm.demo $(_INSTANCE_VARS)'
 
 .PHONY: destroy
-destroy: ## Tear the demo VM (and its Cloudflare edge) down
-	$(RUNNER) -c 'cd $(STACK_DIR) && tofu init $(INIT_ARGS) && tofu destroy'
+destroy: ## Tear a demo VM down
+	$(_REQUIRE_VM_ID)
+	$(RUNNER) -c 'cd $(STACK_DIR) && tofu init $(INIT_ARGS) && $(_WS) && tofu destroy $(_INSTANCE_VARS)'
+
+.PHONY: instances
+instances: ## List the demo VMs (OpenTofu workspaces) that exist
+	@$(RUNNER) -c 'cd $(STACK_DIR) && tofu init $(INIT_ARGS) >/dev/null && tofu workspace list'
 
 .PHONY: win-template-validate
 win-template-validate: ## Syntax-check the Windows 11 Packer template (credential-free)
