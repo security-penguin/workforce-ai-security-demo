@@ -7,7 +7,7 @@
 
 > **Provenance.** These decision records were written inside a larger private infrastructure estate
 > and extracted with the demo. References to other `ADR-I0xx` records (e.g. ADR-I002 for the
-> "public edge = Cloudflare, private plane = Tailscale" split, ADR-I005 for encrypted state, ADR-I007
+> public-edge/private-plane split, ADR-I005 for encrypted state, ADR-I007
 > for on-prem Proxmox hosting) and to estate-only paths (`ansible/roles/…`, other `tofu/stacks/…`)
 > point at things in **that** estate and are **not included here** — they are kept because they
 > explain *why* this design looks the way it does. Everything you need to run the demo is in this repo.
@@ -33,9 +33,8 @@ Constraints and precedents already in the estate:
 - **`cpu.type = "host"`** is the established pattern for pinned appliance/demo VMs (ADR-I018 for the
   Check Point appliance, ADR-I020 for Lakera, ADR-I021 for the k3s nodes). It is also a hard
   **requirement** here for a different reason: Windows 11's Setup gates on a supported CPU, and only
-  full host passthrough presents one. your Proxmox node (`YOUR-NODE`) is an OptiPlex 7070 / **i7-9700**
-  (9th-gen) — confirmed on Microsoft's Windows 11 supported-CPU list, with OVMF + swtpm present and
-  ~1.8 TB free on `local-ssd`.
+  full host passthrough presents one. Pick a build node whose CPU is on Microsoft's Windows 11
+  supported list, with OVMF + swtpm present.
 - **Every other VM in the estate is Linux**, provisioned as a clone of a shared cloud-init template.
   The Ubuntu template is built by `ansible/roles/pve_template`. **There is no Windows template and no
   Ansible path to build one.** Windows 11 additionally demands things no Linux VM here needs:
@@ -50,7 +49,7 @@ cloud-init/Ansible role on Windows** for per-POV first-boot configuration.
 
 **Build a Windows 11 Pro golden Proxmox template with Packer (`packer/windows11-template`,
 `proxmox-iso` builder), and clone it per POV from a standalone tofu stack
-(`the stack/ directory`) — the same VM-shell-per-demo shape as
+(`stack/`) - the same VM-shell-per-demo shape as
 `43-lakera-guard-demo`, with Cloudbase-Init standing in for cloud-init/Ansible on the Windows side.**
 
 - **Packer, not a hand-built template.** A Windows 11 unattended install has many fiddly,

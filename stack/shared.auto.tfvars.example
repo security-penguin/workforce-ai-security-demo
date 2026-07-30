@@ -2,8 +2,8 @@
 #
 # Copy to `shared.auto.tfvars` (auto-loaded) and fill in for YOUR environment. Nothing here is a
 # secret - credentials come from the environment (see secrets.op.env.example): TF_VAR_state_passphrase,
-# PROXMOX_VE_API_TOKEN, TF_VAR_tailscale_oauth_client_id/_secret, TF_VAR_windows_admin_password,
-# TF_VAR_cloudflare_api_token.
+# PROXMOX_VE_API_TOKEN, TF_VAR_windows_admin_password, and (only if you enable Tailscale)
+# TF_VAR_tailscale_oauth_client_id/_secret.
 
 # ── Proxmox ───────────────────────────────────────────────────────────────────
 # API endpoint of the node hosting the VM. If you reach Proxmox over Tailscale, use the node's
@@ -28,8 +28,8 @@ snippets_datastore_id = "local"     # must have the Snippets content type enable
 environment = "dev"
 
 # ── Tailscale (OPTIONAL - off by default) ─────────────────────────────────────
-# false (default): no tailnet needed. Reach the VM via the Proxmox console, your own LAN/VPN, or the
-# Cloudflare browser-RDP path below.
+# false (default): no tailnet needed. Reach the VM via the Proxmox console or your own
+# LAN/VPN.
 # true: the VM joins your tailnet on first boot as tag:demo for private operator RDP. Also supply
 # TF_VAR_tailscale_oauth_client_id / _secret (see secrets.op.env.example) from an OAuth client scoped
 # to tag:demo only, and allow your identity -> tag:demo:3389 in your tailnet ACL.
@@ -38,16 +38,3 @@ tailscale_enabled = false
 # ── Check Point agent installer (drop yours into files/, which is gitignored) ──
 cp_installer_filename   = "CheckPoint_Installer.exe"
 cp_installer_create_msi = true # the Workforce-AI-Security installer needs `<exe> /CreateMsi` first
-
-# ── Cloudflare Access / browser-RDP (ADR-I024) ────────────────────────────────
-# Optional but recommended: gives team members browser-rendered RDP with no tailnet/client.
-# Requires an active Cloudflare zone + Zero Trust with at least one IdP configured.
-cloudflare_account_id = "YOUR_CLOUDFLARE_ACCOUNT_ID"
-cloudflare_zone_id    = "YOUR_ZONE_ID"
-cloudflare_zone       = "example.com"
-rdp_web_hostname      = "workforce-ai-security-demo.example.com"
-
-# Least-privilege Access policy - at least one entry is REQUIRED (enforced at plan time).
-access_allowed_emails  = ["you@example.com"]
-access_allowed_domains = []
-access_allowed_idps    = [] # empty = offer all configured IdPs; exactly one = auto-redirect

@@ -86,8 +86,9 @@ resource "proxmox_virtual_environment_file" "cloud_init" {
       # Empty when tailscale_enabled = false; the userdata then skips the Tailscale step entirely.
       ts_authkey  = var.tailscale_enabled ? tailscale_tailnet_key.demo[0].key : ""
       ts_hostname = var.vm_name
-      # cloudflared tunnel token for the browser-RDP path (ADR-I024).
-      cf_tunnel_token = data.cloudflare_zero_trust_tunnel_cloudflared_token.vm.token
+      # Optional browser-RDP tunnel token. Empty when cloudflare_enabled = false, in which case the
+      # first-boot script logs that and skips the cloudflared install.
+      cf_tunnel_token = var.cloudflare_enabled ? data.cloudflare_zero_trust_tunnel_cloudflared_token.vm[0].token : ""
     })
     file_name = "${var.vm_name}-userdata.ps1"
   }

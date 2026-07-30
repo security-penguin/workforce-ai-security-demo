@@ -20,7 +20,6 @@ Built as *cattle*: rebuild it identically between customers with one command.
   business strategy, privileged legal text — plus a benign control set.
 - **Two drivers**: `run_demo.py` (web chat sites, Playwright) and `run_desktop_demo.py` (native Claude
   Desktop / ChatGPT / Copilot apps, Windows UI Automation).
-- **Optional browser-based RDP** for team members via Cloudflare Access — no tailnet, no client.
 
 ## Prerequisites
 
@@ -31,7 +30,6 @@ Built as *cattle*: rebuild it identically between customers with one command.
 | **Check Point agent installer** | Yours, per POV. Drop it in `stack/files/` (gitignored). |
 | **Docker** + **1Password CLI** (`op`) | The toolbox runs in Docker; `op run` injects secrets. |
 | Tailscale *(optional, **off by default**)* | Private operator RDP over your own tailnet. Not required — see **Reaching the VM** below. |
-| Cloudflare zone + Zero Trust *(optional)* | Browser-based RDP for team members. |
 
 ## Quick start
 
@@ -70,7 +68,6 @@ The VM never exposes RDP publicly. Pick whichever suits you:
 |---|---|---|
 | **Proxmox console** | none | Always available; fine for a quick look or first-boot debugging. |
 | **Your LAN / existing VPN** | none | The VM takes a DHCP address on the bridge you point it at. |
-| **Cloudflare Access browser-RDP** | a Cloudflare zone + Zero Trust (see the tfvars example) | Authenticated, rendered in the browser — nothing for a viewer to install. Best for sharing a live demo. |
 | **Tailscale** *(optional, off by default)* | `tailscale_enabled = true` + an OAuth client scoped to `tag:demo` | Private operator RDP with no inbound ports. Only worth it if you already run a tailnet. |
 
 **Tailscale is disabled by default** (`tailscale_enabled = false`): the wiring is all here, but the
@@ -132,7 +129,6 @@ given path is missing before you run a deploy.
 ## Documentation
 
 - [`docs/ADR-I023…`](docs/ADR-I023-workforce-ai-security-demo-windows-vm.md) — why a Packer golden template + per-POV tofu clone.
-- [`docs/ADR-I024…`](docs/ADR-I024-web-rdp-cloudflare-access-demo-vm.md) — browser-based RDP via Cloudflare Access, **including the five corrections** that make it actually work.
 - [`docs/16-…-bringup.md`](docs/16-workforce-ai-security-demo-bringup.md) — end-to-end operator runbook.
 - [`stack/README.md`](stack/README.md) · [`stack/payload/README.md`](stack/payload/README.md) · [`packer/windows11-template/README.md`](packer/windows11-template/README.md)
 
@@ -141,5 +137,5 @@ given path is missing before you run a deploy.
 - **No secrets in git.** Credentials come from the environment via `op run`; the CP installer and
   `shared.auto.tfvars` are gitignored.
 - **No public RDP.** Port 3389 is never internet-facing. Reach the VM over the Proxmox console, your
-  own LAN/VPN, optional Tailscale, or Cloudflare Access (authenticated, browser-rendered).
+  own LAN/VPN, or optional Tailscale.
 - State is **encrypted at rest** (`encryption.tf` refuses to write plaintext).

@@ -192,6 +192,18 @@ variable "tailscale_oauth_client_secret" {
 # authenticated, browser-rendered RDP to the demo VM over the public Cloudflare edge (no tailnet, no
 # native client). Only the API token is a secret (env-only); the rest are non-secret and pinned in
 # shared.auto.tfvars. See cloudflare.tf and the stack README.
+variable "cloudflare_enabled" {
+  description = <<-EOT
+    Stand up the optional Cloudflare edge so people can reach the VM's RDP in a browser, authenticated
+    at Cloudflare Access, with nothing to install. DEFAULT false - the demo does not need it; reach the
+    VM via the Proxmox console or your own LAN/VPN. Enabling it needs an active Cloudflare zone, Zero
+    Trust with at least one login method, and cloudflare_api_token (Account -> Cloudflare Tunnel:Edit,
+    Access: Apps and Policies:Edit, Access: Infrastructure Targets:Edit; Zone -> DNS:Edit).
+  EOT
+  type        = bool
+  default     = false
+}
+
 variable "cloudflare_api_token" {
   description = <<-EOT
     Cloudflare API token for this stack — scopes: Account → Cloudflare Tunnel:Edit + Access: Apps and
@@ -202,16 +214,19 @@ variable "cloudflare_api_token" {
   EOT
   type        = string
   sensitive   = true
+  default     = ""
 }
 
 variable "cloudflare_account_id" {
   description = "Cloudflare account ID that owns the tunnel + Access app (the account that owns example.com). Not a secret — pinned in shared.auto.tfvars."
   type        = string
+  default     = ""
 }
 
 variable "cloudflare_zone_id" {
   description = "Zone ID of the DNS zone the rdp_web_hostname lives under (example.com). Used for the tunnel CNAME. Not a secret — pinned in shared.auto.tfvars. Confirm example.com is an ACTIVE zone in cloudflare_account_id before apply."
   type        = string
+  default     = ""
 }
 
 variable "cloudflare_zone" {
