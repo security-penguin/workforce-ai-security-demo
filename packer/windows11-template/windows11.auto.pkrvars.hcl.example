@@ -29,7 +29,7 @@ windows_iso_checksum = "sha256:REPLACE_WITH_SHA256_OF_YOUR_WINDOWS_ISO"
 
 # virtio-win (Fedora project, free): provides the storage driver Setup needs. Verify your download
 # against the project's published CHECKSUM file, then put that sha256 here.
-virtio_iso_file     = "local:iso/virtio-win-0.1.271.iso"
+virtio_iso_file     = "local:iso/virtio-win-0.1.285.iso"
 virtio_iso_checksum = "sha256:REPLACE_WITH_SHA256_OF_YOUR_VIRTIO_ISO"
 
 # ── Cloudbase-Init (downloaded BY THE BUILD VM - you do not stage this) ───────

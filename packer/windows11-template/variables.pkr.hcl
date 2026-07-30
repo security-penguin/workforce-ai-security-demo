@@ -81,7 +81,7 @@ variable "windows_iso_checksum" {
 
 variable "virtio_iso_file" {
   type        = string
-  description = "Proxmox volume ID of the virtio-win ISO (Fedora project, freely downloadable), e.g. local:iso/virtio-win-0.1.271.iso. Pinned version in the .example + README."
+  description = "Proxmox volume ID of the virtio-win ISO (Fedora project, freely downloadable), e.g. local:iso/virtio-win-0.1.285.iso. Pinned version in the .example + README."
 }
 
 variable "virtio_iso_checksum" {

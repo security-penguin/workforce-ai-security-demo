@@ -59,9 +59,11 @@ and leaves activation deferred (a faint watermark on the desktop, irrelevant for
 **b) virtio-win** — free, from the Fedora project. Provides the storage driver Setup needs and the guest
 agent.
 
-- Download `virtio-win-0.1.271.iso` from
-  [the virtio-win archive](https://fedorapeople.org/groups/virt/virtio-win/direct-downloads/archive-virtio/)
-  **in a browser** — the host blocks scripted `curl`/`wget`.
+- Download `virtio-win-0.1.285.iso` from the
+  [`virtio-win-0.1.285-1` release](https://fedorapeople.org/groups/virt/virtio-win/direct-downloads/archive-virtio/virtio-win-0.1.285-1/)
+  **in a browser** — the host blocks scripted `curl`/`wget`. (Note the release *directory* carries the
+  `-1` build suffix while the ISO inside does not.) Any later release works — update the filename and
+  checksum in step 4 to match whatever you download.
 - Verify it against the project's published `CHECKSUM` file.
 
 **Upload both** via the Proxmox UI (*Datastore `local` → ISO Images → Upload*) or `scp` them to
@@ -70,7 +72,7 @@ agent.
 **Then record their checksums** — Packer verifies the ISOs before booting them:
 
 ```sh
-sha256sum Win11_24H2_English_x64.iso virtio-win-0.1.271.iso
+sha256sum Win11_24H2_English_x64.iso virtio-win-0.1.285.iso
 ```
 
 > **Cloudbase-Init needs no staging.** The build VM downloads that MSI itself over its own DHCP egress
