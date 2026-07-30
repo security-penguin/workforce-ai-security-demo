@@ -65,6 +65,7 @@ RUNNER = docker run --rm $(DOCKER_FLAGS) \
 	-e PKR_VAR_proxmox_token_secret \
 	-e PKR_VAR_admin_password \
 	-e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY \
+	-e TF_CLI_ARGS -e TF_CLI_ARGS_plan -e TF_CLI_ARGS_apply -e TF_CLI_ARGS_destroy \
 	--entrypoint sh $(IMAGE)
 endif
 
