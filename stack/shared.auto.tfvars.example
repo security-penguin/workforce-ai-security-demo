@@ -27,6 +27,14 @@ snippets_datastore_id = "local"     # must have the Snippets content type enable
 
 environment = "dev"
 
+# ── Tailscale (OPTIONAL - off by default) ─────────────────────────────────────
+# false (default): no tailnet needed. Reach the VM via the Proxmox console, your own LAN/VPN, or the
+# Cloudflare browser-RDP path below.
+# true: the VM joins your tailnet on first boot as tag:demo for private operator RDP. Also supply
+# TF_VAR_tailscale_oauth_client_id / _secret (see secrets.op.env.example) from an OAuth client scoped
+# to tag:demo only, and allow your identity -> tag:demo:3389 in your tailnet ACL.
+tailscale_enabled = false
+
 # ── Check Point agent installer (drop yours into files/, which is gitignored) ──
 cp_installer_filename   = "CheckPoint_Installer.exe"
 cp_installer_create_msi = true # the Workforce-AI-Security installer needs `<exe> /CreateMsi` first

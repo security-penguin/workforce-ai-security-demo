@@ -1,7 +1,7 @@
-# Provider + OpenTofu version pins for the 44-workforce-ai-security-demo stack (ADR-I023).
-# Convention source: ../43-lakera-guard-demo/versions.tf (same shape: bpg/proxmox to clone the VM,
-# tailscale/tailscale to mint a tag:demo bootstrap key). This stack clones the Windows 11 golden
-# template built by packer/windows11-template (VM 9100) rather than the Ubuntu cloud-init template.
+# Provider + OpenTofu version pins for the demo stack (ADR-I023).
+# Providers: bpg/proxmox clones + configures the VM, cloudflare/cloudflare stands up the browser-RDP
+# edge, tailscale/tailscale mints the optional tag:demo bootstrap key, and null drives the local
+# payload-ISO build. The stack clones the Windows 11 golden template built by packer/windows11-template.
 
 terraform {
   required_version = ">= 1.8"
@@ -10,6 +10,10 @@ terraform {
     proxmox = {
       source  = "bpg/proxmox"
       version = "~> 0.110"
+    }
+    cloudflare = {
+      source  = "cloudflare/cloudflare"
+      version = "~> 5.7"
     }
     tailscale = {
       source  = "tailscale/tailscale"
@@ -41,14 +45,25 @@ provider "proxmox" {
   }
 }
 
-# Tailscale provider: the DEDICATED tag:demo OAuth client (crux-tailscale-oauth-demo-authkeys) —
-# the SAME dedicated client 43-lakera-guard-demo uses, because this stack is also tag:demo-only.
-# NOT the shared crux-tailscale-oauth-authkeys client 40-onprem/42-soc-router use: that shared
-# client requires its full configured tag set (tag:k3s + tag:dev + tag:demo) present together on
-# every key it mints, so a single-tag tag:demo request is rejected with "requested tags [...] are
-# invalid or not permitted (400)" (confirmed live for 43). Explicit credentials here (not the bare
-# env-var fallback) so this stack always uses its own client regardless of TAILSCALE_OAUTH_CLIENT_ID.
+# Tailscale provider - only used when var.tailscale_enabled = true (default false). With Tailscale off
+# these credentials stay empty and the provider is never configured, because no tailscale_* resource is
+# created; nothing to set up and nothing to supply.
+#
+# When you DO enable it: use an OAuth client scoped to tag:demo ONLY. A client configured with several
+# tags requires its whole tag set present on every key it mints, so a single-tag tag:demo request is
+# rejected with "requested tags [...] are invalid or not permitted (400)". Credentials are passed
+# explicitly (rather than via the provider's bare env-var fallback) so the stack always uses the client
+# you intend, regardless of any TAILSCALE_OAUTH_* vars already in your environment.
 provider "tailscale" {
   oauth_client_id     = var.tailscale_oauth_client_id
   oauth_client_secret = var.tailscale_oauth_client_secret
+}
+
+# Cloudflare provider (ADR-I024). In v5 there is NO account_id provider argument — account_id is passed
+# per resource (see cloudflare.tf). Explicit api_token from a var (not the bare CLOUDFLARE_API_TOKEN env
+# fallback) so this stack always authenticates with the token the operator injects, mirroring the
+# explicit-credentials pattern used for the tailscale provider above. Token scopes: Account →
+# Cloudflare Tunnel:Edit + Access: Apps and Policies:Edit, Zone -> DNS:Edit on your zone (see README).
+provider "cloudflare" {
+  api_token = var.cloudflare_api_token
 }

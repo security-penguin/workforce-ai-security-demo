@@ -14,10 +14,10 @@
 #   ts_authkey      - Tailscale tag:demo auth key (SENSITIVE, single-use)
 #   ts_hostname     - Tailscale/MagicDNS hostname
 $ErrorActionPreference = "Continue"
-$log = "C:\Windows\Temp\crux-userdata.log"
+$log = "C:\Windows\Temp\first-boot.log"
 function Log($m) { "$([DateTime]::UtcNow.ToString('o')) $m" | Tee-Object -FilePath $log -Append }
 
-Log "=== crux userdata bootstrap start ==="
+Log "=== demo first-boot start ==="
 
 # 0. Fix the system clock BEFORE anything TLS. Two problems compound: (a) the Proxmox host keeps
 # the VM's hardware clock in UTC, but Windows reads the RTC as LOCAL time by default, so the clock
@@ -50,14 +50,27 @@ try {
     Log "admin password set for ${admin_username}"
 } catch { Log "WARN set admin password: $_" }
 
-# 2. Enable RDP (operators reach the VM over the tailnet via RDP - ADR-I002, no public inbound).
+# 2. Enable RDP. Operators reach it over the tailnet (ADR-I002); team members reach it via Cloudflare
+# browser-rendered RDP (ADR-I024), which REQUIRES the RDP security layer on TLS (SecurityLayer = 2/SSL,
+# never the legacy RDP layer 0). NLA (UserAuthentication = 1) stays ON - it works for local accounts
+# (.\Administrator); only Entra-joined accounts would need it off. The default self-signed RDP cert is
+# fine (Cloudflare does not verify the origin TLS cert).
 try {
     Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name fDenyTSConnections -Value 0
+    $rdpTcp = 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp'
+    Set-ItemProperty -Path $rdpTcp -Name SecurityLayer -Value 2
+    Set-ItemProperty -Path $rdpTcp -Name UserAuthentication -Value 1
     Enable-NetFirewallRule -DisplayGroup "Remote Desktop"
-    Log "RDP enabled"
+    Log "RDP enabled (SecurityLayer=TLS, NLA on)"
 } catch { Log "WARN enable RDP: $_" }
 
-# 3. Install Tailscale + join as tag:demo (single-use authkey). Same tag/pattern as 43-lakera.
+# 3. OPTIONAL: install Tailscale and join the tailnet as tag:demo, giving the operator private RDP.
+# Skipped entirely when the stack is applied with tailscale_enabled = false (the default) - the authkey
+# is then empty and this whole block is a no-op, so the demo needs no tailnet.
+$tsAuthKey = '${ts_authkey}'.Trim()
+if ([string]::IsNullOrWhiteSpace($tsAuthKey)) {
+    Log "tailscale disabled (no authkey supplied) - skipping"
+} else {
 try {
     $tsUrl = "https://pkgs.tailscale.com/stable/tailscale-setup-latest.exe"
     $tsExe = "C:\Windows\Temp\tailscale-setup.exe"
@@ -74,10 +87,10 @@ try {
         Start-Sleep -Seconds 5
     }
     # Retry the join, capturing + logging the CLI output (so any failure is diagnosable in
-    # crux-userdata.log) and confirming the backend actually reached Running.
+    # first-boot.log) and confirming the backend actually reached Running.
     $joined = $false
     for ($attempt = 1; $attempt -le 6; $attempt++) {
-        $out = & $ts up --authkey="${ts_authkey}" --hostname="${ts_hostname}" --advertise-tags=tag:demo --accept-dns=true --unattended 2>&1 | Out-String
+        $out = & $ts up --authkey="$tsAuthKey" --hostname="${ts_hostname}" --advertise-tags=tag:demo --accept-dns=true --unattended 2>&1 | Out-String
         Log "tailscale up (attempt $attempt) $($out.Trim())"
         Start-Sleep -Seconds 4
         $state = & $ts status --json 2>$null | ConvertFrom-Json
@@ -86,8 +99,50 @@ try {
     }
     if (-not $joined) { Log "WARN tailscale did NOT reach Running after retries" }
 } catch { Log "WARN tailscale exception: $_" }
+}
 
-# 4. Hand off to the committed, non-secret app bootstrap on the payload CD (volume label CPDEMO).
+# 4. Install cloudflared as a Windows service using the per-POV tunnel token (ADR-I024). This is the
+# TEAM-MEMBER web-RDP path (operators still use Tailscale RDP from step 3). The token launches a
+# REMOTELY-managed tunnel: ingress (public hostname -> rdp://localhost:3389) is tofu-managed on
+# Cloudflare, so the VM needs ONLY the token - no config.yml, no credentials-file. `service install`
+# registers a LocalSystem auto-start service that authenticates purely with the token. The token is
+# single-quoted (it can contain +,/,= from base64) and .Trim()'d to dodge the well-known "invalid
+# character in token" failure from a trailing newline. NOTE: the cf_tunnel_token placeholder below is a
+# templatefile interpolation (rendered by tofu into the real token), NOT a PowerShell variable.
+try {
+    $cfDir = "C:\Program Files\cloudflared"
+    $cfExe = Join-Path $cfDir "cloudflared.exe"
+    # Pinned version for reproducible rebuilds (not releases/latest, which drifts each build).
+    $cfUrl = "https://github.com/cloudflare/cloudflared/releases/download/2026.7.3/cloudflared-windows-amd64.exe"
+    New-Item -ItemType Directory -Force -Path $cfDir | Out-Null
+    # Force TLS 1.2 for the GitHub fetch even if step 3 (Tailscale) did not run - Windows PS 5.1
+    # defaults to a SecurityProtocol that excludes Tls12, so the download would otherwise fail here.
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    Invoke-WebRequest -Uri $cfUrl -OutFile $cfExe -UseBasicParsing
+    Log "cloudflared downloaded: $(& $cfExe --version 2>&1 | Out-String)".Trim()
+    # Single-quoted string literal so PowerShell does not reparse token chars; templatefile still
+    # substitutes the token inside the quotes. Trim guards trailing whitespace/newline.
+    $cfToken = '${cf_tunnel_token}'.Trim()
+    if ([string]::IsNullOrWhiteSpace($cfToken)) {
+        Log "WARN cloudflared: empty tunnel token - skipping service install"
+    } else {
+        # Idempotent on rebuild: remove a pre-existing service before (re)installing.
+        & $cfExe service uninstall 2>&1 | Out-Null
+        $out = & $cfExe service install $cfToken 2>&1 | Out-String
+        Log "cloudflared service install $($out.Trim())"
+        Start-Service Cloudflared -ErrorAction SilentlyContinue
+        # Poll up to ~60s for the tunnel service to reach Running (mirrors the Tailscale readiness loop).
+        $cfRunning = $false
+        for ($i = 0; $i -lt 12; $i++) {
+            $svc = Get-Service Cloudflared -ErrorAction SilentlyContinue
+            if ($svc -and $svc.Status -eq 'Running') { $cfRunning = $true; break }
+            Start-Sleep -Seconds 5
+        }
+        Log "cloudflared service state: $(if ($cfRunning) { 'Running' } else { 'NOT Running after wait' })"
+    }
+} catch { Log "WARN cloudflared exception: $_" }
+
+# 5. Hand off to the committed, non-secret app bootstrap on the payload CD (volume label CPDEMO).
 try {
     $cd = Get-Volume | Where-Object { $_.FileSystemLabel -eq 'CPDEMO' } | Select-Object -First 1
     if ($cd) {
@@ -99,4 +154,4 @@ try {
     }
 } catch { Log "ERROR Setup.ps1: $_" }
 
-Log "=== crux userdata bootstrap end ==="
+Log "=== demo first-boot end ==="

@@ -1,14 +1,11 @@
-# 44-workforce-ai-security-demo — standalone Proxmox VM for the Check Point Workforce AI Security
+# Standalone Proxmox VM for the Check Point Workforce AI Security
 # POV demo (ADR-I023).
 #
 # Clones the Windows 11 golden template (VM 9100, built by packer/windows11-template) into a fresh
-# per-POV VM. Structural precedent: 43-lakera-guard-demo (standalone stack, own tailscale_tailnet_key
-# scoped to tag:demo, tailnet-only access, cattle-not-pets rebuild). The Windows differences vs. that
-# Linux stack: the template is Packer-built not Ansible-built; first-boot config runs via
-# Cloudbase-Init (the Windows cloud-init) instead of cloud-init+Ansible; and a payload ISO (built here
-# from committed files + the operator's CP installer) is attached as a data CD.
+# per-POV VM. First-boot config runs via Cloudbase-Init (the Windows cloud-init), and a payload ISO
+# (built here from the committed payload/ plus your CP installer) is attached as a data CD.
 #
-# Provisioning split (ADR-I023, mirroring ADR-I007):
+# Provisioning split (ADR-I023):
 #   - tofu (this stack): the VM shell + a payload ISO + a SECRET-BEARING Cloudbase-Init userdata
 #     (sets the RDP password, joins Tailscale) that hands off to...
 #   - Setup.ps1 (committed, on the payload CD, non-secret): installs the CP agent, Python/Playwright,
@@ -26,18 +23,22 @@ locals {
   ]))
 }
 
-# Pre-authorised tag:demo bootstrap key. reusable=true (NOT the single-use shape 43-lakera uses):
-# this VM is CATTLE, rebuilt per POV via `tofu apply -replace=...`, and a single-use key is consumed
-# by the first clone — so a rebuild's new clone would get an already-used key and sit unauthenticated
-# ("needs to sign in"). A reusable key authenticates every rebuild. Scoped to tag:demo, short expiry,
-# and recreate_if_invalid mints a fresh one once it expires. Node key expiry is disabled centrally for
-# tag:demo in the Tailscale admin console (so a joined VM stays online).
+# OPTIONAL pre-authorised tag:demo bootstrap key - only created when var.tailscale_enabled = true
+# (default false, so the demo needs no tailnet at all; see variables.tf).
+#
+# reusable = true, NOT single-use: this VM is CATTLE, rebuilt per POV via `tofu apply -replace=...`,
+# and a single-use key is consumed by the first clone - so a rebuild's clone would get an already-used
+# key and sit unauthenticated ("needs to sign in"). A reusable key authenticates every rebuild. Scoped
+# to tag:demo with a short expiry; recreate_if_invalid mints a fresh one once it expires. Disable node
+# key expiry for tag:demo in your Tailscale admin console so a joined VM stays online.
 resource "tailscale_tailnet_key" "demo" {
+  count = var.tailscale_enabled ? 1 : 0
+
   reusable            = true
   ephemeral           = false
   preauthorized       = true
   expiry              = 3600
-  description         = "workforce-ai-security-demo ${var.proxmox_node} bootstrap"
+  description         = "${var.vm_name} bootstrap"
   tags                = ["tag:demo"]
   recreate_if_invalid = "always"
 }
@@ -82,8 +83,11 @@ resource "proxmox_virtual_environment_file" "cloud_init" {
     data = templatefile("${path.module}/templates/cloudbase-userdata.ps1.tftpl", {
       admin_username = var.windows_admin_username
       admin_password = var.windows_admin_password
-      ts_authkey     = tailscale_tailnet_key.demo.key
-      ts_hostname    = var.vm_name
+      # Empty when tailscale_enabled = false; the userdata then skips the Tailscale step entirely.
+      ts_authkey  = var.tailscale_enabled ? tailscale_tailnet_key.demo[0].key : ""
+      ts_hostname = var.vm_name
+      # cloudflared tunnel token for the browser-RDP path (ADR-I024).
+      cf_tunnel_token = data.cloudflare_zero_trust_tunnel_cloudflared_token.vm.token
     })
     file_name = "${var.vm_name}-userdata.ps1"
   }
@@ -91,7 +95,7 @@ resource "proxmox_virtual_environment_file" "cloud_init" {
 
 resource "proxmox_virtual_environment_vm" "demo" {
   name        = var.vm_name
-  description = "Check Point Workforce AI Security POV demo (ADR-I023). Windows 11, cloned from template ${var.template_vm_id}. Managed by tofu/stacks/44-workforce-ai-security-demo. Reach over Tailscale (RDP), tag:demo."
+  description = "Check Point Workforce AI Security POV demo (ADR-I023). Windows 11, cloned from template ${var.template_vm_id}. Reach over Tailscale (RDP), tag:demo."
   node_name   = var.proxmox_node
   vm_id       = var.vm_id
   tags        = sort(["demo", "windows", var.environment])

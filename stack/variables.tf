@@ -1,4 +1,4 @@
-# Inputs for the 44-workforce-ai-security-demo stack (ADR-I023). The Proxmox API secret and the
+# Inputs for the Workforce-AI-Security demo stack (ADR-I023). The Proxmox API secret and the
 # Tailscale OAuth creds are consumed by the providers via env vars / dedicated-client vars (see
 # versions.tf). The local-admin password is the one app-level secret this stack DOES model (the
 # operator RDPs in as this account) — sensitive, env-only.
@@ -13,7 +13,7 @@ variable "proxmox_endpoint" {
 }
 
 variable "proxmox_node_addresses" {
-  description = "SSH address per Proxmox node, keyed by the CLUSTER NODE NAME (pvecm nodes), value = its Tailscale IP. Same map as 40-onprem/42-soc-router/43-lakera-guard-demo. Pinned in shared.auto.tfvars."
+  description = "SSH address per Proxmox node, keyed by the CLUSTER NODE NAME (pvecm nodes), value = its Tailscale IP. Pinned in shared.auto.tfvars."
   type        = map(string)
 }
 
@@ -155,19 +155,113 @@ variable "state_passphrase" {
   sensitive   = true
 }
 
+# ── Tailscale (OPTIONAL, off by default) ──────────────────────────────────────
+# Tailscale gives the operator private RDP to the VM with no public inbound. It is entirely optional:
+# with it off, reach the VM via the Proxmox console, your own LAN/VPN, or the Cloudflare browser-RDP
+# path (ADR-I024). Turn it on only if you have a tailnet.
+variable "tailscale_enabled" {
+  description = <<-EOT
+    Join the demo VM to your Tailscale tailnet on first boot (tagged tag:demo) so operators can RDP to
+    it privately. DEFAULT false - the demo works without it. To enable: set true, supply
+    tailscale_oauth_client_id/_secret (env-only, see secrets.op.env.example) from an OAuth client
+    scoped to tag:demo, and make sure your tailnet ACL lets your identity reach tag:demo on 3389.
+  EOT
+  type        = bool
+  default     = false
+}
+
 variable "tailscale_oauth_client_id" {
   description = <<-EOT
-    OAuth client ID for the tag:demo-scoped client (crux-tailscale-oauth-demo-authkeys) — the SAME
-    dedicated client 43-lakera-guard-demo uses, since this stack is also tag:demo-only. Supplied via
-    TF_VAR_tailscale_oauth_client_id — see secrets.op.env.example. NOT the shared
-    crux-tailscale-oauth-authkeys client (see versions.tf for why a single-tag request against that
-    one is rejected).
+    OAuth client ID used to mint the tag:demo bootstrap key. Only needed when
+    tailscale_enabled = true. Create the client in the Tailscale admin console (Settings -> OAuth
+    clients) scoped to tag:demo ONLY - a client carrying several tags rejects a single-tag request
+    ("requested tags [...] are invalid or not permitted"). Supply via TF_VAR_tailscale_oauth_client_id.
   EOT
   type        = string
+  default     = ""
 }
 
 variable "tailscale_oauth_client_secret" {
-  description = "OAuth client secret for the tag:demo-scoped client above. Supplied via TF_VAR_tailscale_oauth_client_secret — never committed."
+  description = "OAuth client secret for the client above. Only needed when tailscale_enabled = true. Supply via TF_VAR_tailscale_oauth_client_secret - never committed."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+# ── Cloudflare Access / web-RDP tunnel (ADR-I024) ─────────────────────────────
+# Per-POV cloudflared tunnel + Zero Trust Access app/policy + DNS CNAME that give TEAM MEMBERS
+# authenticated, browser-rendered RDP to the demo VM over the public Cloudflare edge (no tailnet, no
+# native client). Only the API token is a secret (env-only); the rest are non-secret and pinned in
+# shared.auto.tfvars. See cloudflare.tf and the stack README.
+variable "cloudflare_api_token" {
+  description = <<-EOT
+    Cloudflare API token for this stack — scopes: Account → Cloudflare Tunnel:Edit + Access: Apps and
+    Policies:Edit, Zone → DNS:Edit on example.com (the canonical Terraform-tunnel scope set). This one
+    token creates the tunnel, mints/reads its token, writes the DNS CNAME, and manages the Access
+    app + policy. Supplied via TF_VAR_cloudflare_api_token from the operator's break-glass/1Password-
+    sourced shell — sensitive, never committed, never CI.
+  EOT
   type        = string
   sensitive   = true
+}
+
+variable "cloudflare_account_id" {
+  description = "Cloudflare account ID that owns the tunnel + Access app (the account that owns example.com). Not a secret — pinned in shared.auto.tfvars."
+  type        = string
+}
+
+variable "cloudflare_zone_id" {
+  description = "Zone ID of the DNS zone the rdp_web_hostname lives under (example.com). Used for the tunnel CNAME. Not a secret — pinned in shared.auto.tfvars. Confirm example.com is an ACTIVE zone in cloudflare_account_id before apply."
+  type        = string
+}
+
+variable "cloudflare_zone" {
+  description = "DNS zone name the rdp_web_hostname lives under. Non-secret; documentation/consistency companion to cloudflare_zone_id."
+  type        = string
+  default     = "example.com"
+}
+
+variable "rdp_web_hostname" {
+  description = <<-EOT
+    Public hostname (under cloudflare_zone) routed through the tunnel to the VM's RDP endpoint, e.g.
+    workforce-ai-security-demo.example.com. Fronts the Cloudflare Access application; team members
+    open https://<this> and authenticate at the edge. Default matches the default vm_name (Terraform
+    variables cannot reference other variables, so this is a plain default — keep it in sync with
+    vm_name, or override both in shared.auto.tfvars).
+  EOT
+  type        = string
+  default     = "workforce-ai-security-demo.example.com"
+}
+
+variable "access_allowed_emails" {
+  description = "Exact emails allowed through the Cloudflare Access policy fronting rdp_web_hostname (least privilege — the demo is per-POV). At least one of access_allowed_emails / access_allowed_domains should be non-empty, or no team member can authenticate. Non-secret; pin in shared.auto.tfvars."
+  type        = list(string)
+  default     = []
+}
+
+variable "access_allowed_domains" {
+  description = "Email DOMAINS allowed through the Cloudflare Access policy (e.g. a customer's domain for a POV). ORed with access_allowed_emails. Use with care — a domain rule admits everyone at that domain. Non-secret; pin in shared.auto.tfvars."
+  type        = list(string)
+  default     = []
+}
+
+variable "access_allowed_idps" {
+  description = "Cloudflare Access IdP IDs to restrict login to (from the Zero Trust org's configured login methods). Empty = all configured IdPs offered. When exactly one is set, the app auto-redirects to it (skips the chooser). Non-secret; pin in shared.auto.tfvars."
+  type        = list(string)
+  default     = []
+}
+
+variable "access_session_duration" {
+  description = "Cloudflare Access session duration for the web-RDP app (how long before re-auth). Kept short by default for a privileged-access app; tune per security review (ADR-I024). MFA is enforced at the IdP (Azure AD), not in this stack."
+  type        = string
+  default     = "2h"
+}
+
+variable "rdp_target_ip" {
+  description = <<-EOT
+    FALLBACK/override for the browser-RDP Target IP. Normally leave empty: cloudflare.tf discovers the
+    VM's real LAN IPv4 from the QEMU guest agent (local.vm_rdp_ip) and routes a /32 to it. Set this
+    only if the agent can't report the IP (then apply after the VM has an address). Non-secret.
+  EOT
+  type        = string
+  default     = ""
 }

@@ -13,7 +13,7 @@ Built as *cattle*: rebuild it identically between customers with one command.
 
 - **A per-POV Windows 11 VM on Proxmox**, cloned from a golden template (OpenTofu).
 - **Automatic first-boot setup** — Check Point agent, Python/Playwright + Chromium, the demo payload,
-  correct clock/timezone, RDP, Tailscale.
+  correct clock/timezone and RDP (plus Tailscale, if you opt in).
 - **A prompt library** (`stack/payload/prompts/prompt-library.yaml`) of synthetic-but-format-valid
   sensitive data: passwords, API keys/secrets, AWS/Azure/GCP credentials, source code with secrets,
   Luhn-valid card PANs, PCI test data, bank accounts (incl. NZ) + IBAN, NZ IRD numbers, confidential
@@ -30,7 +30,7 @@ Built as *cattle*: rebuild it identically between customers with one command.
 | **Windows 11 + virtio-win ISOs** | Staged on the node, to build the golden template. |
 | **Check Point agent installer** | Yours, per POV. Drop it in `stack/files/` (gitignored). |
 | **Docker** + **1Password CLI** (`op`) | The toolbox runs in Docker; `op run` injects secrets. |
-| Tailscale *(optional)* | Operator RDP over the tailnet. |
+| Tailscale *(optional, **off by default**)* | Private operator RDP over your own tailnet. Not required — see **Reaching the VM** below. |
 | Cloudflare zone + Zero Trust *(optional)* | Browser-based RDP for team members. |
 
 ## Quick start
@@ -61,6 +61,22 @@ python run_demo.py --login                       # once, log into each site's de
 python run_demo.py --category credit_cards       # or nz_ird, cloud_credentials, legal_privileged, ...
 python run_desktop_demo.py --app claude --category credentials --step
 ```
+
+## Reaching the VM
+
+The VM never exposes RDP publicly. Pick whichever suits you:
+
+| Path | Setup | Notes |
+|---|---|---|
+| **Proxmox console** | none | Always available; fine for a quick look or first-boot debugging. |
+| **Your LAN / existing VPN** | none | The VM takes a DHCP address on the bridge you point it at. |
+| **Cloudflare Access browser-RDP** | a Cloudflare zone + Zero Trust (see the tfvars example) | Authenticated, rendered in the browser — nothing for a viewer to install. Best for sharing a live demo. |
+| **Tailscale** *(optional, off by default)* | `tailscale_enabled = true` + an OAuth client scoped to `tag:demo` | Private operator RDP with no inbound ports. Only worth it if you already run a tailnet. |
+
+**Tailscale is disabled by default** (`tailscale_enabled = false`): the wiring is all here, but the
+demo needs no tailnet. Turn it on by setting that variable, supplying the two
+`TF_VAR_tailscale_oauth_client_*` values, and allowing your identity → `tag:demo:3389` in your tailnet
+ACL. With it off, no Tailscale resource is created and the first-boot script skips the step entirely.
 
 ## Customising for a customer
 
@@ -124,6 +140,6 @@ given path is missing before you run a deploy.
 
 - **No secrets in git.** Credentials come from the environment via `op run`; the CP installer and
   `shared.auto.tfvars` are gitignored.
-- **No public RDP.** Port 3389 is never internet-facing — operators use Tailscale; team members use
-  Cloudflare Access (authenticated, browser-rendered).
+- **No public RDP.** Port 3389 is never internet-facing. Reach the VM over the Proxmox console, your
+  own LAN/VPN, optional Tailscale, or Cloudflare Access (authenticated, browser-rendered).
 - State is **encrypted at rest** (`encryption.tf` refuses to write plaintext).
