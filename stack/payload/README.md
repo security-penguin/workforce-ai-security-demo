@@ -62,6 +62,27 @@ Git only ever holds the fragments; the AI assistant receives the **full** value,
 unaffected. **Keep this convention for any new credential-like test data — and never put a *real*
 secret there**, split or not.
 
+### These values are tested
+
+The demo only works if the fake data is **format-valid** — a DLP engine matches *structure*, and a
+typo'd digit is still "a number", so nothing errors: the prompt sends, the agent quietly doesn't flag
+it, and the demo fails in front of a customer with no clue why.
+
+`scripts/validate-testdata.py` (run by `make check`) asserts every value is genuinely detectable:
+
+| Data type | Checked against |
+|---|---|
+| Credit cards / PCI | **Luhn** check digit, 13–19 digits, valid issuer prefix |
+| NZ IRD numbers | Inland Revenue's **check-digit algorithm** (primary + secondary weightings) and valid range |
+| AWS keys | access key id = `AKIA…` + 16 chars (20 total); secret = exactly 40 chars |
+| Azure | storage connection string has AccountName/AccountKey/EndpointSuffix; key is base64-padded |
+| Bank accounts | NZ `bb-bbbb-ddddddd-ss` digit count; IBAN **mod-97** |
+| Passwords | length + character-class complexity, so a "password in the clear" rule fires |
+| DSNs | the connection string actually embeds a password |
+
+Values are checked **after** `render_prompt()`, so split `parts:` values are validated exactly as the
+assistant receives them. Edit a prompt and the check tells you immediately if you've broken detection.
+
 ## Per-POV customization (no code changes)
 
 Edit `prompts/prompt-library.yaml`:
