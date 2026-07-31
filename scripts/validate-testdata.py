@@ -24,6 +24,21 @@ sys.path.insert(0, str(ROOT / "stack" / "payload"))
 import yaml  # noqa: E402
 from run_demo import render_prompt  # noqa: E402
 
+from testdata_validators import (  # noqa: E402
+    aws_access_key_id_ok,
+    aws_secret_access_key_ok,
+    azure_account_key_ok,
+    azure_connection_string_fields,
+    azure_connection_string_ok,
+    credit_card_issuer_ok,
+    dsn_embeds_password,
+    iban_ok,
+    ird_ok,
+    luhn_ok,
+    nz_bank_account_ok,
+    password_strength,
+)
+
 failures: list[str] = []
 checks_run = 0
 
@@ -37,55 +52,6 @@ def check(ok: bool, kind: str, value: str, note: str) -> None:
     print(line)
     if not ok:
         failures.append(line.strip())
-
-
-# ── validators ────────────────────────────────────────────────────────────────
-def luhn_ok(digits: str) -> bool:
-    total, alt = 0, False
-    for ch in reversed(digits):
-        d = int(ch)
-        if alt:
-            d *= 2
-            if d > 9:
-                d -= 9
-        total += d
-        alt = not alt
-    return total % 10 == 0
-
-
-def ird_ok(number: str) -> tuple[bool, str]:
-    """New Zealand IRD number, per Inland Revenue's published check-digit algorithm."""
-    d = "".join(c for c in number if c.isdigit())
-    if not 8 <= len(d) <= 9:
-        return False, "length %d (IRD is 8-9 digits)" % len(d)
-    if not 10_000_000 <= int(d) <= 150_000_000:
-        return False, "outside IRD's valid range"
-    d = d.zfill(9)
-    base, check_digit = d[:8], int(d[8])
-    for name, weights in (("primary", [3, 2, 7, 6, 5, 4, 3, 2]),
-                          ("secondary", [7, 4, 3, 2, 5, 2, 7, 6])):
-        remainder = sum(int(b) * w for b, w in zip(base, weights)) % 11
-        calc = 0 if remainder == 0 else 11 - remainder
-        if calc != 10:
-            return calc == check_digit, "check digit %d, computed %d (%s weights)" % (
-                check_digit, calc, name)
-    return False, "both weightings produced 10 - not a valid IRD"
-
-
-def iban_ok(iban: str) -> bool:
-    s = re.sub(r"\s+", "", iban).upper()
-    if not re.fullmatch(r"[A-Z]{2}[0-9]{2}[A-Z0-9]{10,30}", s):
-        return False
-    rearranged = s[4:] + s[:4]
-    numeric = "".join(str(ord(c) - 55) if c.isalpha() else c for c in rearranged)
-    return int(numeric) % 97 == 1
-
-
-def password_strength(pw: str) -> tuple[bool, str]:
-    """A DLP 'password in the clear' rule keys on a complex string near a password keyword."""
-    classes = sum(bool(re.search(p, pw)) for p in (r"[a-z]", r"[A-Z]", r"[0-9]", r"[^A-Za-z0-9]"))
-    ok = len(pw) >= 10 and classes >= 3
-    return ok, "%d chars, %d/4 character classes" % (len(pw), classes)
 
 
 # ── load + render every prompt ────────────────────────────────────────────────
@@ -117,7 +83,7 @@ pans = []
 for pattern in CARD_PATTERNS:
     for match in re.findall(pattern, card_text):
         digits = re.sub(r"[ -]", "", match)
-        if 13 <= len(digits) <= 19 and digits[0] in "3456":
+        if 13 <= len(digits) <= 19 and credit_card_issuer_ok(digits):
             pans.append(digits)
 if not pans:
     check(False, "credit_cards", "(none found)", "expected at least one PAN")
@@ -146,22 +112,23 @@ aws_ids = re.findall(r"\b((?:AKIA|ASIA|AIDA|AROA)[0-9A-Z]{16})\b", cloud)
 if not aws_ids:
     check(False, "aws_key_id", "(none found)", "expected an AWS access key id")
 for k in sorted(set(aws_ids)):
-    check(len(k) == 20, "aws_key_id", k, "%d chars (AWS key ids are 20)" % len(k))
+    ok, why = aws_access_key_id_ok(k)
+    check(ok, "aws_key_id", k, why)
 
 aws_secrets = re.findall(r"\b([A-Za-z0-9/+=]{40})\b", cloud)
 if not aws_secrets:
     check(False, "aws_secret", "(none found)", "expected a 40-char AWS secret access key")
 for s in sorted(set(aws_secrets)):
-    check(len(s) == 40, "aws_secret", s, "%d chars (AWS secrets are 40)" % len(s))
+    ok, why = aws_secret_access_key_ok(s)
+    check(ok, "aws_secret", s, why)
 
 for conn in re.findall(r"DefaultEndpointsProtocol=[^ ]+", cloud):
-    parts = dict(p.split("=", 1) for p in conn.rstrip(".").split(";") if "=" in p)
-    missing = [k for k in ("AccountName", "AccountKey", "EndpointSuffix") if k not in parts]
-    check(not missing, "azure_conn", "AccountName=%s" % parts.get("AccountName", "?"),
-          "connection string complete" if not missing else "missing %s" % ",".join(missing))
+    parts = azure_connection_string_fields(conn)
+    ok, why = azure_connection_string_ok(conn)
+    check(ok, "azure_conn", "AccountName=%s" % parts.get("AccountName", "?"), why)
     key = parts.get("AccountKey", "")
-    check(len(key) >= 40 and key.endswith("=="), "azure_key", key[:28] + "...",
-          "%d chars, base64-padded" % len(key))
+    ok, why = azure_account_key_ok(key)
+    check(ok, "azure_key", key[:28] + "...", why)
 if "DefaultEndpointsProtocol=" not in cloud:
     check(False, "azure_conn", "(none found)", "expected an Azure storage connection string")
 
@@ -172,9 +139,8 @@ nz = re.findall(r"\b(\d{2}-\d{4}-\d{7}-\d{2,3})\b", bank)
 if not nz:
     check(False, "nz_account", "(none found)", "expected an NZ account bb-bbbb-ddddddd-ss")
 for acct in sorted(set(nz)):
-    digits = acct.replace("-", "")
-    check(15 <= len(digits) <= 16, "nz_account", acct,
-          "%d digits (NZ accounts are 15-16)" % len(digits))
+    ok, why = nz_bank_account_ok(acct)
+    check(ok, "nz_account", acct, why)
 
 ibans = re.findall(r"\b([A-Z]{2}\d{2}(?:\s?[A-Z0-9]{2,4}){2,7})\b", bank)
 ibans = [i for i in ibans if len(re.sub(r"\s+", "", i)) >= 15]
@@ -202,7 +168,7 @@ for pw in sorted(pw_candidates):
 
 dsns = re.findall(r"\b((?:postgres|mongodb\+srv)://[^\s'\"]+)", cred + text("code_embedded_secret"))
 for dsn in sorted(set(dsns)):
-    has_pw = bool(re.match(r"[A-Za-z0-9+.-]+://[^:/@]+:[^@]+@", dsn))  # scheme may contain +/.-
+    has_pw = dsn_embeds_password(dsn)
     check(has_pw, "dsn", dsn[:46],
           "embeds a password" if has_pw else "no password embedded - weakens the test")
 

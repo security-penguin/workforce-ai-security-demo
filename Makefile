@@ -87,7 +87,7 @@ doctor: ## Check which tools are available (use with LOCAL=1 to check your host)
 		python3 -c "import yaml" 2>/dev/null && echo "  ok      python3 pyyaml" || echo "  MISSING python3 pyyaml (pip install pyyaml)"'
 
 .PHONY: check
-check: ## Repo gates: prompt library, drivers, no hardcoded creds, ASCII PowerShell, shellcheck
+check: ## Repo gates: prompt library, drivers, validator unit tests, test-data validity, no hardcoded creds, ASCII PowerShell, shellcheck
 	$(RUNNER) -c 'bash scripts/check.sh'
 
 .PHONY: validate

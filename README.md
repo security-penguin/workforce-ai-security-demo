@@ -112,6 +112,11 @@ Some prompts store credential-shaped values **split** under a `parts:` map and t
 at run time — so secret scanners stay green on the repo while the AI chat still receives the full value.
 Keep that convention for any new credential-like test data, and never put a *real* secret there.
 
+Format validation for every data type (passwords, credentials/DSNs, AWS/Azure keys, credit cards/PCI,
+bank accounts, NZ IRD numbers) lives in [`scripts/testdata_validators.py`](scripts/testdata_validators.py),
+covered by unit tests in [`scripts/test_validators.py`](scripts/test_validators.py) and exercised against
+the real prompt library by `scripts/validate-testdata.py`. Both run as part of `make check`.
+
 ## Running the tooling — two options
 
 Every `make` target runs the same way whether you containerise or not.
