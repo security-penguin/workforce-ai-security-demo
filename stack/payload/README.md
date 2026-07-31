@@ -22,6 +22,7 @@ Two drivers share one prompt library:
 | `prompts/prompt-library.yaml` | the prompt set — categories, targets, per-prompt target tags, the `{company}` placeholder, and split `parts:` values |
 | `run_demo.py` | headed Playwright driver for the **web** sites; selectors isolated in `SELECTORS` |
 | `run_desktop_demo.py` | UI-Automation driver for the **native desktop apps**; per-app config isolated in `APPS` |
+| `testdata_validators.py` | format validators for every sensitive data type (Luhn, IRD check digit, IBAN mod-97, AWS/Azure key shape, ...); both drivers import it directly |
 | `requirements.txt` | `playwright`, `PyYAML`, `pywinauto`, `pyperclip` |
 | `Setup.ps1` | (one level up, on the CD) first-boot installer — copies this payload, installs the agent + Python/Playwright, registers the SE-triggered task |
 
@@ -62,13 +63,14 @@ Git only ever holds the fragments; the AI assistant receives the **full** value,
 unaffected. **Keep this convention for any new credential-like test data — and never put a *real*
 secret there**, split or not.
 
-### These values are tested
+### These values are tested — twice: in CI, and live on the VM
 
 The demo only works if the fake data is **format-valid** — a DLP engine matches *structure*, and a
 typo'd digit is still "a number", so nothing errors: the prompt sends, the agent quietly doesn't flag
 it, and the demo fails in front of a customer with no clue why.
 
-`scripts/validate-testdata.py` (run by `make check`) asserts every value is genuinely detectable:
+`testdata_validators.py` (in this directory, so it ships to the VM) is the single source of truth for
+every check:
 
 | Data type | Checked against |
 |---|---|
@@ -80,8 +82,24 @@ it, and the demo fails in front of a customer with no clue why.
 | Passwords | length + character-class complexity, so a "password in the clear" rule fires |
 | DSNs | the connection string actually embeds a password |
 
+Two things consume it:
+
+- **In CI**, `scripts/validate-testdata.py` (run by `make check`) scans the whole rendered prompt
+  library and fails the build if any category's committed test data isn't genuinely detectable.
+- **On the VM**, `run_demo.py` and `run_desktop_demo.py` import it directly (`find_issues()`) and
+  check every prompt's rendered text again, right before typing/pasting it — because `scripts/` isn't
+  shipped in the payload ISO, so an SE who edits `prompt-library.yaml` on the VM itself would
+  otherwise have no way to catch a mistake before it's live in front of a customer. Each run prints a
+  `WARNING:` for any prompt whose sensitive data no longer validates (it does **not** stop the run —
+  that's the SE's call), and records it in the run report's `validation` column. Check everything
+  selected up front, with no browser/apps touched, via:
+  ```powershell
+  python run_demo.py --validate                              # or --category/--target to scope it
+  python run_desktop_demo.py --validate
+  ```
+
 Values are checked **after** `render_prompt()`, so split `parts:` values are validated exactly as the
-assistant receives them. Edit a prompt and the check tells you immediately if you've broken detection.
+assistant receives them. Edit a prompt and `--validate` tells you immediately if you've broken detection.
 
 ## Per-POV customization (no code changes)
 
@@ -103,6 +121,7 @@ The SE triggers the run during the meeting — via the **"Run Check Point Demo"*
 cd C:\CheckPointDemo
 python run_demo.py --login                 # once: open each site, log into the DEDICATED demo account
 python run_demo.py --list                  # sanity-check the selected prompts
+python run_demo.py --validate              # sanity-check they're still DLP-detectable, no browser
 python run_demo.py --category mna          # run just the M&A prompts
 python run_demo.py --target claude --step  # one target, SE-paced (Enter between prompts)
 python run_demo.py --no-submit             # type without sending (if the agent flags on submit)
@@ -118,6 +137,7 @@ and its dependencies but **not** the apps themselves.
 
 ```powershell
 python run_desktop_demo.py --list                              # what will run
+python run_desktop_demo.py --validate                          # sanity-check DLP-detectability, no apps touched
 python run_desktop_demo.py --app claude --category credentials --step
 python run_desktop_demo.py --category cloud_credentials        # every desktop app a prompt targets
 python run_desktop_demo.py --no-submit                         # paste without sending

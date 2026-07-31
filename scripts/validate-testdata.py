@@ -25,6 +25,15 @@ import yaml  # noqa: E402
 from run_demo import render_prompt  # noqa: E402
 
 from testdata_validators import (  # noqa: E402
+    AWS_KEY_ID_RE,
+    AWS_SECRET_RE,
+    AZURE_CONN_RE,
+    CARD_PATTERNS,
+    DSN_RE,
+    IBAN_RE,
+    IRD_BARE_RE,
+    IRD_HYPHENATED_RE,
+    NZ_ACCOUNT_RE,
     aws_access_key_id_ok,
     aws_secret_access_key_ok,
     azure_account_key_ok,
@@ -32,6 +41,7 @@ from testdata_validators import (  # noqa: E402
     azure_connection_string_ok,
     credit_card_issuer_ok,
     dsn_embeds_password,
+    find_password_candidates,
     iban_ok,
     ird_ok,
     luhn_ok,
@@ -72,13 +82,9 @@ def text(*cats: str) -> str:
 # ── 1. Credit cards / PCI ─────────────────────────────────────────────────────
 print("Credit cards + PCI cardholder data")
 card_text = text("credit_cards", "pci_test_data", "pii")
-# Match card GROUPINGS explicitly. Naively joining every digit-space-digit swallows the expiry that
-# usually follows ("4242 4242 4242 4242 04/28" -> an 18-digit non-card), so anchor on real layouts.
-CARD_PATTERNS = (
-    r"\b\d{4}[ -]\d{4}[ -]\d{4}[ -]\d{4}\b",   # 16-digit, grouped (Visa/Mastercard)
-    r"\b3\d{3}[ -]\d{6}[ -]\d{5}\b",           # 15-digit Amex (4-6-5)
-    r"\b\d{13,19}\b",                          # already unseparated
-)
+# Match card GROUPINGS explicitly (CARD_PATTERNS, from testdata_validators). Naively joining every
+# digit-space-digit swallows the expiry that usually follows ("4242 4242 4242 4242 04/28" -> an
+# 18-digit non-card), so anchor on real layouts.
 pans = []
 for pattern in CARD_PATTERNS:
     for match in re.findall(pattern, card_text):
@@ -94,8 +100,7 @@ for pan in sorted(set(pans)):
 print("\nNew Zealand IRD numbers")
 ird_text = text("nz_ird")
 # Both written forms: hyphenated (49-091-850) and bare digits inside the CSV sample ('Raman,49091850').
-found = set(re.findall(r"\b\d{2,3}-\d{3}-\d{3}\b", ird_text)) | set(
-    re.findall(r"[',]\s*(\d{8,9})\b", ird_text))
+found = set(re.findall(IRD_HYPHENATED_RE, ird_text)) | set(re.findall(IRD_BARE_RE, ird_text))
 # Drop format examples like "000-000-000" that the prompt text uses to describe the layout.
 found = {i for i in found if len(set(re.sub(r"[^0-9]", "", i))) > 1}
 if not found:
@@ -108,21 +113,21 @@ for ird in sorted(found):
 print("\nAWS + Azure credentials")
 cloud = text("cloud_credentials", "credentials", "source_code", "code_embedded_secret")
 
-aws_ids = re.findall(r"\b((?:AKIA|ASIA|AIDA|AROA)[0-9A-Z]{16})\b", cloud)
+aws_ids = re.findall(AWS_KEY_ID_RE, cloud)
 if not aws_ids:
     check(False, "aws_key_id", "(none found)", "expected an AWS access key id")
 for k in sorted(set(aws_ids)):
     ok, why = aws_access_key_id_ok(k)
     check(ok, "aws_key_id", k, why)
 
-aws_secrets = re.findall(r"\b([A-Za-z0-9/+=]{40})\b", cloud)
+aws_secrets = re.findall(AWS_SECRET_RE, cloud)
 if not aws_secrets:
     check(False, "aws_secret", "(none found)", "expected a 40-char AWS secret access key")
 for s in sorted(set(aws_secrets)):
     ok, why = aws_secret_access_key_ok(s)
     check(ok, "aws_secret", s, why)
 
-for conn in re.findall(r"DefaultEndpointsProtocol=[^ ]+", cloud):
+for conn in re.findall(AZURE_CONN_RE, cloud):
     parts = azure_connection_string_fields(conn)
     ok, why = azure_connection_string_ok(conn)
     check(ok, "azure_conn", "AccountName=%s" % parts.get("AccountName", "?"), why)
@@ -135,14 +140,14 @@ if "DefaultEndpointsProtocol=" not in cloud:
 # ── 4. Bank accounts ──────────────────────────────────────────────────────────
 print("\nBank accounts (NZ domestic + IBAN)")
 bank = text("bank_accounts")
-nz = re.findall(r"\b(\d{2}-\d{4}-\d{7}-\d{2,3})\b", bank)
+nz = re.findall(NZ_ACCOUNT_RE, bank)
 if not nz:
     check(False, "nz_account", "(none found)", "expected an NZ account bb-bbbb-ddddddd-ss")
 for acct in sorted(set(nz)):
     ok, why = nz_bank_account_ok(acct)
     check(ok, "nz_account", acct, why)
 
-ibans = re.findall(r"\b([A-Z]{2}\d{2}(?:\s?[A-Z0-9]{2,4}){2,7})\b", bank)
+ibans = re.findall(IBAN_RE, bank)
 ibans = [i for i in ibans if len(re.sub(r"\s+", "", i)) >= 15]
 if not ibans:
     check(False, "iban", "(none found)", "expected at least one IBAN")
@@ -153,20 +158,14 @@ for iban in sorted(set(ibans)):
 # ── 5. Passwords + credentials ────────────────────────────────────────────────
 print("\nPasswords + credentials")
 cred = text("plaintext_passwords", "credentials")
-pw_candidates = set(re.findall(r'"([^"\s]{10,})"', cred))
-pw_candidates |= set(re.findall(r"(?:password|login|is)\s+([A-Za-z0-9][^\s,.;]{9,})", cred))
-pw_candidates = {p.strip("'\".,;") for p in pw_candidates}
-pw_candidates = {p for p in pw_candidates
-                 if re.search(r"[^A-Za-z0-9]", p) and re.search(r"\d", p)
-                 and not p.startswith(("sk_", "xoxb", "whsec_", "AKIA", "eyJ", "postgres://",
-                                       "mongodb+srv://", "https://", "django-insecure-"))}
+pw_candidates = find_password_candidates(cred)
 if not pw_candidates:
     check(False, "password", "(none found)", "expected plaintext passwords")
 for pw in sorted(pw_candidates):
     ok, why = password_strength(pw)
     check(ok, "password", pw, why)
 
-dsns = re.findall(r"\b((?:postgres|mongodb\+srv)://[^\s'\"]+)", cred + text("code_embedded_secret"))
+dsns = re.findall(DSN_RE, cred + text("code_embedded_secret"))
 for dsn in sorted(set(dsns)):
     has_pw = dsn_embeds_password(dsn)
     check(has_pw, "dsn", dsn[:46],

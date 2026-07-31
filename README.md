@@ -113,9 +113,14 @@ at run time — so secret scanners stay green on the repo while the AI chat stil
 Keep that convention for any new credential-like test data, and never put a *real* secret there.
 
 Format validation for every data type (passwords, credentials/DSNs, AWS/Azure keys, credit cards/PCI,
-bank accounts, NZ IRD numbers) lives in [`scripts/testdata_validators.py`](scripts/testdata_validators.py),
-covered by unit tests in [`scripts/test_validators.py`](scripts/test_validators.py) and exercised against
-the real prompt library by `scripts/validate-testdata.py`. Both run as part of `make check`.
+bank accounts, NZ IRD numbers) lives in
+[`stack/payload/testdata_validators.py`](stack/payload/testdata_validators.py) — in the payload so it
+ships to the VM. Three things use it: `scripts/test_validators.py` unit-tests the validators
+themselves; `scripts/validate-testdata.py` scans the whole rendered prompt library in CI (both run as
+part of `make check`); and **`run_demo.py`/`run_desktop_demo.py` call it live**, on the VM, right
+before typing/pasting each prompt, warning (without stopping the run) if a value was edited in a way
+that broke its own detectability. Run `python run_demo.py --validate` (or `run_desktop_demo.py
+--validate`) after editing the prompt library to check without touching a browser or app.
 
 ## Running the tooling — two options
 

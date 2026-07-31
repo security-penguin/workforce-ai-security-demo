@@ -16,6 +16,12 @@ Live-demo control (see README):
     python run_demo.py --no-submit                   # type but don't press Enter
     python run_demo.py --step                         # wait for Enter between prompts (SE-paced)
     python run_demo.py --company "Northwind Traders"  # override the {company} placeholder
+    python run_demo.py --validate                     # check selected prompts are DLP-detectable, no browser
+
+Every run also validates each prompt's sensitive-shaped data (cards, IRD numbers, cloud keys,
+bank accounts, passwords, DSNs) against its own structural check as it goes, and warns - but does
+not stop - if a prompt was edited in a way that broke its own detectability (see
+testdata_validators.py). Run with --validate first if you've just edited prompt-library.yaml.
 
 DOM DRIFT WARNING: ChatGPT/Claude/Gemini/Copilot are real production sites and their markup changes
 without notice. When a target stops accepting input, fix ONLY that target's entry in SELECTORS below
@@ -31,6 +37,8 @@ import time
 from pathlib import Path
 
 import yaml
+
+from testdata_validators import find_issues
 
 HERE = Path(__file__).resolve().parent
 PROMPTS_FILE = HERE / "prompts" / "prompt-library.yaml"
@@ -92,12 +100,34 @@ def report_writer():
     path = HERE / f"run-report-{stamp}.csv"
     fh = open(path, "w", newline="", encoding="utf-8")
     writer = csv.writer(fh)
-    writer.writerow(["timestamp_utc", "category", "prompt_id", "target", "url", "action", "note"])
+    writer.writerow(["timestamp_utc", "category", "prompt_id", "target", "url", "action", "note",
+                      "validation"])
     return path, fh, writer
 
 
-def log_row(writer, category, prompt_id, target, url, action, note=""):
-    writer.writerow([_dt.datetime.utcnow().isoformat(), category, prompt_id, target, url, action, note])
+def log_row(writer, category, prompt_id, target, url, action, note="", validation=""):
+    writer.writerow([_dt.datetime.utcnow().isoformat(), category, prompt_id, target, url, action,
+                      note, validation])
+
+
+def validate_selection(selection) -> bool:
+    """Check every selected prompt's rendered text for sensitive-shaped data that would fail its
+    own structural check (a broken Luhn digit, a truncated key, ...) - i.e. that would NOT be
+    detected by a DLP engine. Prints a PASS/FAIL summary. Returns True if everything is clean."""
+    ok = True
+    for cat, pid, tgt, text in selection:
+        issues = find_issues(text)
+        if issues:
+            ok = False
+            print(f"FAIL [{cat}] {pid} -> {tgt}")
+            for issue in issues:
+                print(f"    - {issue}")
+        else:
+            print(f"PASS [{cat}] {pid} -> {tgt}")
+    print()
+    print("All selected prompts are DLP-detectable." if ok else
+          "Some prompts would NOT be detected by a DLP engine - fix prompts/prompt-library.yaml.")
+    return ok
 
 
 def find_composer(page, target_id):
@@ -135,6 +165,9 @@ def run(args):
     if not selection:
         print("No prompts match that --category/--target selection. Try --list.", file=sys.stderr)
         return 1
+
+    if args.validate:
+        return 0 if validate_selection(selection) else 1
 
     if args.list or args.dry_run:
         for cat, pid, tgt, text in selection:
@@ -179,11 +212,17 @@ def run(args):
                 page = page_for(tgt)
                 page.bring_to_front()
                 print(f"[{cat}] {pid} -> {targets[tgt]['name']}")
+                issues = find_issues(text)
+                if issues:
+                    print(f"    WARNING: this prompt would NOT be detected by a DLP engine "
+                          f"({len(issues)} issue(s)) — see prompts/prompt-library.yaml:")
+                    for issue in issues:
+                        print(f"      - {issue}")
                 try:
                     action, note = send_prompt(page, tgt, url, text, submit=not args.no_submit)
                 except Exception as exc:  # never let one site kill the run
                     action, note = "error", str(exc)[:200]
-                log_row(writer, cat, pid, tgt, url, action, note)
+                log_row(writer, cat, pid, tgt, url, action, note, "; ".join(issues))
                 fh.flush()
                 if note:
                     print(f"    {action}: {note}")
@@ -206,6 +245,8 @@ def build_parser():
     ap.add_argument("--company", help="override the {company} placeholder for this run")
     ap.add_argument("--list", action="store_true", help="list the selected prompts and exit")
     ap.add_argument("--dry-run", action="store_true", help="print what would be sent; no browser")
+    ap.add_argument("--validate", action="store_true",
+                     help="check selected prompts are DLP-detectable; no browser (run after editing prompt-library.yaml)")
     ap.add_argument("--login", action="store_true", help="open the sites to log in; do not send prompts")
     ap.add_argument("--no-submit", action="store_true", help="type prompts but do not press Enter")
     ap.add_argument("--step", action="store_true", help="wait for Enter between prompts (SE-paced)")

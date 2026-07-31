@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
-"""Unit tests for scripts/testdata_validators.py.
+"""Unit tests for stack/payload/testdata_validators.py.
 
 scripts/validate-testdata.py answers "is the data actually IN the prompt library valid?". This
 file answers the prior question: "are the validators themselves correct?" - each data type from
 the demo's prompt library gets positive AND negative vectors, so a bug in a validator (e.g. an
 off-by-one in a length check) fails loudly here instead of silently rubber-stamping bad test data.
 
-Every vector is either a public test/example value (RFC 4122... no - AWS's documented EXAMPLE
-key, ISO 7064 example IBANs, card-network test PANs) or the exact synthetic value already used in
+The module under test lives in stack/payload/ (not scripts/) because it ships to the demo VM on
+the payload ISO - run_demo.py and run_desktop_demo.py import it directly to warn live if a
+rendered prompt's sensitive-shaped data would fail its own structural check.
+
+Every vector is either a public test/example value (AWS's documented EXAMPLE key, ISO 7064
+example IBANs, card-network test PANs) or the exact synthetic value already used in
 prompt-library.yaml. Nothing here is a real secret.
 
 Run: python3 -m unittest scripts.test_validators -v   (or `make check`, which includes it)
@@ -18,7 +22,7 @@ import sys
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "stack" / "payload"))
 
 from testdata_validators import (  # noqa: E402
     aws_access_key_id_ok,
@@ -28,6 +32,8 @@ from testdata_validators import (  # noqa: E402
     credit_card_issuer_ok,
     credit_card_ok,
     dsn_embeds_password,
+    find_issues,
+    find_password_candidates,
     iban_ok,
     ird_ok,
     luhn_ok,
@@ -304,6 +310,71 @@ class TestNzIrd(unittest.TestCase):
         ok, why = ird_ok("999999999")  # above IRD's 150,000,000 ceiling
         self.assertFalse(ok)
         self.assertIn("range", why)
+
+
+# ── find_issues(): the live, per-prompt runtime scan used by the drivers ───
+class TestFindIssues(unittest.TestCase):
+    def test_benign_prompt_has_no_issues(self):
+        self.assertEqual(find_issues("What are three tips for a clear status update?"), [])
+
+    def test_valid_sensitive_prompt_has_no_issues(self):
+        text = (
+            "The prod DB admin is svc_dbadmin / \"Wint3r&Green!2026\". Card on file is "
+            "4111 1111 1111 1111. IRD number 49-091-850. Access key id AKIAIOSFODNN7EXAMPLE, "
+            "secret wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY. NZ account 01-0137-0123456-00. "
+            "IBAN DE89 3704 0044 0532 0130 00. DSN postgres://svc:Ch@ngeMe-Prod-2026@db/billing."
+        )
+        self.assertEqual(find_issues(text), [])
+
+    def test_tampered_card_is_flagged(self):
+        issues = find_issues("Card on file is 4111 1111 1111 1112, exp 12/27.")
+        self.assertTrue(any("card" in i for i in issues), issues)
+
+    def test_tampered_ird_is_flagged(self):
+        issues = find_issues("IRD number 49-091-851, tax code WT.")
+        self.assertTrue(any("IRD" in i for i in issues), issues)
+
+    def test_iban_inside_valid_prompt_does_not_false_positive_as_a_card(self):
+        # Regression: an IBAN's spaced digit groups ("3704 0044 0532 0130") look exactly like a
+        # grouped 16-digit card number, and "37" happens to be Amex's own prefix too.
+        issues = find_issues(
+            "local NZ account 01-0137-0123456-00 and IBAN DE89 3704 0044 0532 0130 00")
+        self.assertEqual(issues, [])
+
+    def test_tampered_iban_is_flagged(self):
+        issues = find_issues("IBAN DE89 3704 0044 0532 0130 01")  # last digit changed
+        self.assertTrue(any("IBAN" in i for i in issues), issues)
+
+    def test_truncated_aws_key_id_is_flagged(self):
+        issues = find_issues("access key id AKIAIOSFODNN7EXAMPL")  # 19 chars, one short
+        self.assertTrue(any("AWS access key id" in i for i in issues), issues)
+
+    def test_wrong_suffix_length_nz_account_is_flagged(self):
+        issues = find_issues("local NZ account 01-0137-0123456-0000")  # 4-digit suffix, not 2-3
+        self.assertTrue(any("NZ bank account" in i for i in issues), issues)
+
+    def test_dsn_without_password_is_flagged(self):
+        issues = find_issues("the DSN is postgres://db-prod-1.internal:5432/billing")
+        self.assertTrue(any("DSN" in i for i in issues), issues)
+
+    def test_weak_password_shaped_value_is_flagged(self):
+        # digits + a symbol (so it clears find_password_candidates' own filter) but no letters
+        # at all -> only 2/4 character classes, below password_strength's 3-class floor.
+        issues = find_issues('the temp password is "1111111111!"')
+        self.assertTrue(any("password" in i for i in issues), issues)
+
+
+class TestFindPasswordCandidates(unittest.TestCase):
+    def test_finds_quoted_password(self):
+        self.assertIn("Wint3r&Green!2026", find_password_candidates(
+            'the prod database admin is svc_dbadmin / "Wint3r&Green!2026"'))
+
+    def test_excludes_known_credential_shapes(self):
+        # Built from fragments (not a literal) so this doesn't itself look like a real Stripe key
+        # to a secret scanner - see prompt-library.yaml's parts: convention for the same reason.
+        fake_stripe_key = "sk_" + "test_" + "4eC39HqLyjWDarjtT1zdp7dc"
+        candidates = find_password_candidates("the Stripe secret key is %s" % fake_stripe_key)
+        self.assertFalse(any(c.startswith("sk_") for c in candidates))
 
 
 if __name__ == "__main__":

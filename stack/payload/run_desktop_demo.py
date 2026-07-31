@@ -25,6 +25,12 @@ Usage:
   python run_desktop_demo.py --app chatgpt --no-submit          # paste but don't send
   python run_desktop_demo.py --category credentials             # all apps, one category
   python run_desktop_demo.py --step                             # pause before each prompt
+  python run_desktop_demo.py --validate                         # check prompts are DLP-detectable, no apps touched
+
+Every run also validates each prompt's sensitive-shaped data against its own structural check as
+it goes, and warns - but does not stop - if a prompt was edited in a way that broke its own
+detectability (see testdata_validators.py). Run with --validate first if you've just edited
+prompt-library.yaml.
 """
 from __future__ import annotations
 
@@ -46,6 +52,8 @@ except Exception:
     pass
 
 import yaml
+
+from testdata_validators import find_issues
 
 HERE = Path(__file__).resolve().parent
 PROMPTS_FILE = HERE / "prompts" / "prompt-library.yaml"
@@ -122,8 +130,29 @@ def report_writer():
     path = HERE / f"desktop-run-report-{stamp}.csv"
     fh = open(path, "w", newline="", encoding="utf-8")
     writer = csv.writer(fh)
-    writer.writerow(["timestamp_utc", "category", "prompt_id", "app", "action", "note"])
+    writer.writerow(["timestamp_utc", "category", "prompt_id", "app", "action", "note",
+                      "validation"])
     return path, fh, writer
+
+
+def validate_selection(selection) -> bool:
+    """Check every selected prompt's rendered text for sensitive-shaped data that would fail its
+    own structural check - i.e. that would NOT be detected by a DLP engine. Prints a PASS/FAIL
+    summary. Returns True if everything is clean."""
+    ok = True
+    for cat, pid, text in selection:
+        issues = find_issues(text)
+        if issues:
+            ok = False
+            print(f"FAIL [{cat}] {pid}")
+            for issue in issues:
+                print(f"    - {issue}")
+        else:
+            print(f"PASS [{cat}] {pid}")
+    print()
+    print("All selected prompts are DLP-detectable." if ok else
+          "Some prompts would NOT be detected by a DLP engine - fix prompts/prompt-library.yaml.")
+    return ok
 
 
 def connect_app(cfg: dict):
@@ -197,6 +226,9 @@ def run(args) -> int:
         print("No prompts match that --category/--app selection. Try --list.", file=sys.stderr)
         return 1
 
+    if args.validate:
+        return 0 if validate_selection(selection) else 1
+
     if args.list:
         for cat, pid, text in selection:
             print(f"[{cat}] {pid}: {text[:88]}{'...' if len(text) > 88 else ''}")
@@ -212,15 +244,22 @@ def run(args) -> int:
         cfg = APPS.get(app_id)
         if cfg is None:
             writer.writerow([_dt.datetime.now(_dt.timezone.utc).isoformat(), cat, pid, app_id,
-                             "skipped", "no desktop app configured for this target"])
+                             "skipped", "no desktop app configured for this target", ""])
             fh.flush()
             continue
         print(f"[{cat}] {pid} -> {cfg['name']}")
+        issues = find_issues(text)
+        if issues:
+            print(f"    WARNING: this prompt would NOT be detected by a DLP engine "
+                  f"({len(issues)} issue(s)) — see prompts/prompt-library.yaml:")
+            for issue in issues:
+                print(f"      - {issue}")
         try:
             action, note = send_prompt(cfg, text, submit=not args.no_submit)
         except Exception as exc:  # never let one app kill the run
             action, note = "error", str(exc)[:200]
-        writer.writerow([_dt.datetime.now(_dt.timezone.utc).isoformat(), cat, pid, app_id, action, note])
+        writer.writerow([_dt.datetime.now(_dt.timezone.utc).isoformat(), cat, pid, app_id, action,
+                         note, "; ".join(issues)])
         fh.flush()
         if note:
             print(f"    {action}: {note}")
@@ -256,6 +295,8 @@ def build_parser():
     ap.add_argument("--step", action="store_true", help="pause for Enter before each prompt")
     ap.add_argument("--delay", type=float, default=6.0, help="seconds between prompts when not --step")
     ap.add_argument("--list", action="store_true", help="print the selected prompts and exit")
+    ap.add_argument("--validate", action="store_true",
+                     help="check selected prompts are DLP-detectable; no apps touched (run after editing prompt-library.yaml)")
     return ap
 
 

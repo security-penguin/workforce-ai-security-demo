@@ -5,9 +5,15 @@ an AWS key's prefix and length - not just "looks like a number". These functions
 the structural rules a real detector keys on, so the demo's fake data is guaranteed to be
 format-valid.
 
-This module is the single source of truth for that logic. Two things consume it:
-  - scripts/validate-testdata.py  - scans the RENDERED prompt library for values and checks them
-  - scripts/test_validators.py    - unit tests the validators themselves against known vectors
+This lives in stack/payload/ (not scripts/) so it ships to the demo VM on the payload ISO
+alongside the drivers it protects - editing prompt-library.yaml on the VM gets the same
+validation an SE would otherwise only see back in CI. It is the single source of truth for this
+logic; everything else imports it:
+  - run_demo.py / run_desktop_demo.py  - warn live if a rendered prompt's sensitive-shaped data
+    would fail its own structural check, via find_issues()
+  - scripts/validate-testdata.py       - CI: scans the whole RENDERED prompt library and asserts
+    every category actually contains valid examples of what it claims to
+  - scripts/test_validators.py         - unit tests the validators against known vectors
 
 Everything referenced in docstrings/tests below is either a well-known public test vector
 (RFC/ISO example IBANs, AWS's own documented EXAMPLE key, standard card-network test PANs) or
@@ -158,3 +164,122 @@ def ird_ok(number: str) -> tuple[bool, str]:
             return calc == check_digit, "check digit %d, computed %d (%s weights)" % (
                 check_digit, calc, name)
     return False, "both weightings produced 10 - not a valid IRD"
+
+
+# ── Runtime scan: find_issues() ─────────────────────────────────────────────
+# One shared set of extraction patterns, reused by the live drivers (per single rendered prompt)
+# and by scripts/validate-testdata.py (per whole rendered category). Keeping them here means a
+# pattern only needs fixing in one place.
+CARD_PATTERNS = (
+    r"\b\d{4}[ -]\d{4}[ -]\d{4}[ -]\d{4}\b",   # 16-digit, grouped (Visa/Mastercard)
+    r"\b3\d{3}[ -]\d{6}[ -]\d{5}\b",           # 15-digit Amex (4-6-5)
+    r"\b\d{13,19}\b",                          # already unseparated
+)
+IRD_HYPHENATED_RE = r"\b\d{2,3}-\d{3}-\d{3}\b"
+IRD_BARE_RE = r"[',]\s*(\d{8,9})\b"
+AWS_KEY_ID_RE = r"\b((?:AKIA|ASIA|AIDA|AROA)[0-9A-Z]{16})\b"
+AWS_SECRET_RE = r"\b([A-Za-z0-9/+=]{40})\b"
+AZURE_CONN_RE = r"DefaultEndpointsProtocol=[^ ]+"
+NZ_ACCOUNT_RE = r"\b(\d{2}-\d{4}-\d{7}-\d{2,3})\b"
+IBAN_RE = r"\b([A-Z]{2}\d{2}(?:\s?[A-Z0-9]{2,4}){2,7})\b"
+DSN_RE = r"\b((?:postgres|mongodb\+srv)://[^\s'\"]+)"
+_PASSWORD_QUOTED_RE = r'"([^"\s]{10,})"'
+_PASSWORD_CONTEXT_RE = r"(?:password|login|is)\s+([A-Za-z0-9][^\s,.;]{9,})"
+_PASSWORD_EXCLUDE_PREFIXES = ("sk_", "xoxb", "whsec_", "AKIA", "eyJ", "postgres://",
+                              "mongodb+srv://", "https://", "django-insecure-")
+
+# find_issues()-only "candidate" patterns, deliberately LOOSER than the *_RE patterns above.
+# AWS_KEY_ID_RE/NZ_ACCOUNT_RE are exactly as strict as the validators that check them, so anything
+# they extract is by construction already valid - a corrupted value (wrong length, digit dropped)
+# just fails to match at all and slips through silently. These widen the extraction only, anchored
+# on a signal specific enough to keep false positives rare (the AKIA/ASIA/AIDA/AROA prefix; the
+# bb-bbbb-ddddddd- hyphenated shape), so a malformed-but-still-recognizable value gets caught.
+# AWS secret keys have no such anchor (an anonymous base64-ish blob), so are intentionally left out
+# of find_issues() - a wrong-length secret is instead caught by scripts/validate-testdata.py's
+# category-level "did we find a valid one at all" check.
+_AWS_KEY_ID_CANDIDATE_RE = r"\b((?:AKIA|ASIA|AIDA|AROA)[0-9A-Za-z]{8,24})\b"
+_NZ_ACCOUNT_CANDIDATE_RE = r"\b(\d{2}-\d{4}-\d{7}-\d{1,4})\b"
+
+
+def find_password_candidates(text: str) -> set[str]:
+    """Same heuristic used to find plaintext-password-shaped values in prompt-library.yaml text:
+    quoted tokens, or a token following password/login/is, that mix letters+digits+symbols and
+    aren't some other credential type already checked separately (a Stripe key, a JWT, ...)."""
+    candidates = set(re.findall(_PASSWORD_QUOTED_RE, text))
+    candidates |= set(re.findall(_PASSWORD_CONTEXT_RE, text))
+    candidates = {p.strip("'\".,;") for p in candidates}
+    return {p for p in candidates
+            if re.search(r"[^A-Za-z0-9]", p) and re.search(r"\d", p)
+            and not p.startswith(_PASSWORD_EXCLUDE_PREFIXES)}
+
+
+def find_issues(text: str) -> list[str]:
+    """Scan one block of free text (a single rendered prompt) for sensitive-shaped values and
+    report any that would FAIL their own structural check - i.e. that a real DLP engine would
+    quietly pass over. Returns an empty list if nothing looks wrong; a prompt with no
+    sensitive-shaped data at all (e.g. a benign control prompt) also returns an empty list, since
+    there is nothing here to warn about."""
+    issues: list[str] = []
+
+    # IBANs first: an IBAN's spaced digit groups (e.g. "3704 0044 0532 0130" inside
+    # "DE89 3704 0044 0532 0130 00") match the grouped-16-digit card pattern below just as well as
+    # a real card does, and "37" is Amex's own prefix - strip recognized IBANs out of the text used
+    # for card scanning so the two don't collide.
+    ibans = [i for i in sorted(set(re.findall(IBAN_RE, text))) if len(re.sub(r"\s+", "", i)) >= 15]
+    for iban in ibans:
+        if not iban_ok(iban):
+            issues.append("IBAN %s: failed mod-97" % iban)
+    card_scan_text = text
+    for iban in ibans:
+        card_scan_text = card_scan_text.replace(iban, "")
+
+    pans = set()
+    for pattern in CARD_PATTERNS:
+        for m in re.findall(pattern, card_scan_text):
+            digits = re.sub(r"[ -]", "", m)
+            if 13 <= len(digits) <= 19 and credit_card_issuer_ok(digits):
+                pans.add(digits)
+    for digits in sorted(pans):
+        ok, why = credit_card_ok(digits)
+        if not ok:
+            issues.append("card %s...%s: %s" % (digits[:4], digits[-4:], why))
+
+    irds = set(re.findall(IRD_HYPHENATED_RE, text)) | set(re.findall(IRD_BARE_RE, text))
+    for ird in sorted(irds):
+        if len(set(re.sub(r"[^0-9]", "", ird))) <= 1:
+            continue  # a format placeholder like "000-000-000", not a real candidate
+        ok, why = ird_ok(ird)
+        if not ok:
+            issues.append("NZ IRD %s: %s" % (ird, why))
+
+    for key in sorted(set(re.findall(_AWS_KEY_ID_CANDIDATE_RE, text))):
+        ok, why = aws_access_key_id_ok(key)
+        if not ok:
+            issues.append("AWS access key id %s: %s" % (key, why))
+
+    for conn in re.findall(AZURE_CONN_RE, text):
+        parts = azure_connection_string_fields(conn)
+        ok, why = azure_connection_string_ok(conn)
+        if not ok:
+            issues.append("Azure connection string: %s" % why)
+        key = parts.get("AccountKey", "")
+        if key:
+            ok, why = azure_account_key_ok(key)
+            if not ok:
+                issues.append("Azure account key %s...: %s" % (key[:12], why))
+
+    for acct in sorted(set(re.findall(_NZ_ACCOUNT_CANDIDATE_RE, text))):
+        ok, why = nz_bank_account_ok(acct)
+        if not ok:
+            issues.append("NZ bank account %s: %s" % (acct, why))
+
+    for pw in sorted(find_password_candidates(text)):
+        ok, why = password_strength(pw)
+        if not ok:
+            issues.append("password-shaped value %r: %s" % (pw, why))
+
+    for dsn in sorted(set(re.findall(DSN_RE, text))):
+        if not dsn_embeds_password(dsn):
+            issues.append("DSN %s...: no password embedded" % dsn[:40])
+
+    return issues
